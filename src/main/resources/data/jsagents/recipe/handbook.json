@@ -1,0 +1,15 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "LP ",
+    "LPF",
+    "LP "
+  ],
+  "key": {
+    "L": { "tag": "c:leathers" },
+    "P": { "item": "minecraft:paper" },
+    "F": { "tag": "c:feathers" }
+  },
+  "result": { "id": "jsagents:handbook", "count": 1 }
+}

@@ -15,22 +15,36 @@ import dev.jstech.agents.server.duty.AgentSite;
 import dev.jstech.agents.server.duty.DutyWork;
 import dev.jstech.computers.api.ComputersRegisterEvent;
 import dev.jstech.computers.api.ai.LanguageModelDef;
+import dev.jstech.computers.api.ai.LanguageModels;
 import dev.jstech.computers.os.HostScope;
 import dev.jstech.computers.os.Platform;
 import dev.jstech.computers.os.ProgramKind;
 import dev.jstech.computers.os.ProgramSpec;
 import dev.jstech.computers.os.SoftwareHouse;
+import dev.jstech.core.content.ContentTab;
+import dev.jstech.core.content.ItemEntry;
 import dev.jstech.core.content.ModContent;
+import dev.jstech.core.guide.ManualItem;
 import dev.jstech.core.jstechseries.tier.HardwareEra;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 
 /** What the mod brings to the computers: the fourteen models, the agents' windows and their terminal programs. */
 public final class AgentsContent {
 
     public static final ModContent CONTENT = new ModContent(JsAgents.MODID);
+    private static final ContentTab TAB = CONTENT.tab("agents", "J's Agents", "jsagents:handbook");
+    /** The book of all of it, {@code Human in the Loop, Mostly to Press Enter}. */
+    public static final ItemEntry<ManualItem> HANDBOOK = CONTENT.item("handbook",
+                    properties -> ManualItem.of(properties, JsAgents.MODID + ":handbook"))
+            .named("Human in the Loop, Mostly to Press Enter")
+            .tab(TAB.section().alsoShowing(AgentsContent::models)).register();
 
     /** The systems with a prompt modern enough for them: every Frames, Linux, BSD and quinceOS of their era. */
     private static final Set<Platform> SYSTEMS = Set.of(Platform.FRAMES, Platform.LINUX, Platform.FREEBSD,
@@ -48,6 +62,12 @@ public final class AgentsContent {
     private static final int TERMINAL_MB = 60;
     private static final int WINDOW_RAM = 220;
     private static final int TERMINAL_RAM = 80;
+    /* What a parameter weighs in a file, and what the media the files go on hold. */
+    private static final long BYTES_EACH = 2L;
+    private static final long STICK = 64L << 30;
+    private static final long SSD = 500L << 30;
+    private static final long SMALL_NVME = 1L << 40;
+    private static final long NVME = 4L << 40;
 
     private AgentsContent() {
     }
@@ -85,6 +105,18 @@ public final class AgentsContent {
             event.shellCommand(new AgentCommand(brand));
             event.work(terminal(brand), new DutyWork(brand));
             event.site(terminal(brand), site);
+        }
+    }
+
+    /* Every model on the medium its file goes on, as a chest would hold it. */
+    private static void models(final CreativeModeTab.Output to) {
+        for (final AgentModel model : AgentModels.ALL) {
+            final long bytes = model.parameters() * BYTES_EACH;
+            final String medium = bytes <= STICK ? "usb_flash_drive_64g" : bytes <= SSD ? "disk_ssd_500g"
+                    : bytes <= SMALL_NVME ? "disk_nvme_1t" : bytes <= NVME ? "disk_nvme_4t" : "disk_nvme_16t";
+            final Item carrier = BuiltInRegistries.ITEM.get(ResourceLocation.fromNamespaceAndPath("jsc", medium));
+            LanguageModels.get(JsAgents.id(model.id())).ifPresent(def ->
+                    to.accept(LanguageModels.on(new ItemStack(carrier), def, model.window())));
         }
     }
 

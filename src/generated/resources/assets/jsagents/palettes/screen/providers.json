@@ -1,0 +1,15 @@
+{
+  "accent": "#FF39D6C4",
+  "bad": "#FFEF6A5A",
+  "dim": "#FF7D8A9C",
+  "field": "#FF0A0E14",
+  "good": "#FF5FE07A",
+  "line": "#FF1D2530",
+  "onAccent": "#FF05070A",
+  "picked": "#FF15212A",
+  "rail": "#FF0E131A",
+  "screen": "#FF0B0E13",
+  "shade": "#AA000000",
+  "warning": "#FFF0B23A",
+  "words": "#FFCDD6E2"
+}

@@ -1,0 +1,308 @@
+{
+  "palette": "jscore:guide/binder",
+  "colours": {
+    "cover": "#FFE8622C",
+    "coverEdge": "#FFA8401A",
+    "paper": "#FFFDFAF4",
+    "gutter": "#FFEFE7D9",
+    "ink": "#FF2B1A12",
+    "faint": "#FF7A6A5C",
+    "heading": "#FFB4481D",
+    "link": "#FFA33C12",
+    "rule": "#FFDCCFBC",
+    "shade": "#FFF6EADC",
+    "highlight": "#FFFBEFE2",
+    "ring": "#FFC8C8C8",
+    "label": "#FFFDFAF4",
+    "labelInk": "#FF2B1A12",
+    "tab": "#FFE8622C",
+    "tabInk": "#FF2B1A12",
+    "warning": "#FF9C1C14",
+    "accent": "#FF1A5FB4",
+    "number": "#FFB4481D",
+    "band": "#FF2B1A12",
+    "grid": "#FFF3EBDD",
+    "spine": "#FFB4481D",
+    "coverLine": "#FFFDFAF4",
+    "codePaper": "#FFF4EEE3",
+    "codeHead": "#FFE8DDCB",
+    "codeKeyword": "#FF7A2D8A",
+    "codeName": "#FF0F6E66",
+    "codeText": "#FF9A3B16",
+    "codeNumber": "#FF1F3F8A",
+    "codeComment": "#FF7A6A5C",
+    "codeCopied": "#FFCFE8CF",
+    "margin": "#FFE8B0B0",
+    "ribbon": "#FFB4481D"
+  },
+  "pages": {
+    "height": 201,
+    "width": 166
+  },
+  "decor": {
+    "rings": false
+  },
+  "make": {
+    "binding": "glued",
+    "board": "plain",
+    "paper": "plain",
+    "marks": "thumb"
+  },
+  "cover": {
+    "kind": "book",
+    "label": false,
+    "parts": [
+      {
+        "kind": "fill",
+        "x": 0,
+        "y": 0,
+        "width": 180,
+        "height": 218,
+        "colour": "#FFE8622C"
+      },
+      {
+        "kind": "fill",
+        "x": 0,
+        "y": 0,
+        "width": 180,
+        "height": 1,
+        "colour": "#FFF58A55"
+      },
+      {
+        "kind": "fill",
+        "x": 0,
+        "y": 217,
+        "width": 180,
+        "height": 1,
+        "colour": "#FFA8401A"
+      },
+      {
+        "kind": "fill",
+        "x": 179,
+        "y": 0,
+        "width": 1,
+        "height": 218,
+        "colour": "#FFA8401A"
+      },
+      {
+        "kind": "fill",
+        "x": 0,
+        "y": 0,
+        "width": 11,
+        "height": 218,
+        "colour": "#FFB4481D"
+      },
+      {
+        "kind": "fill",
+        "x": 10,
+        "y": 0,
+        "width": 1,
+        "height": 218,
+        "colour": "#FFA8401A"
+      },
+      {
+        "kind": "bold",
+        "x": 20,
+        "y": 14,
+        "width": 152,
+        "line": 1,
+        "scale": 2,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "bold",
+        "x": 20,
+        "y": 56,
+        "width": 152,
+        "line": 2,
+        "scale": 1,
+        "colour": "#FFFBF7EE"
+      },
+      {
+        "kind": "fill",
+        "x": 20,
+        "y": 69,
+        "width": 150,
+        "height": 1,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "small",
+        "x": 20,
+        "y": 74,
+        "width": 146,
+        "line": 3,
+        "scale": 1,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "fill",
+        "x": 41,
+        "y": 112,
+        "width": 110,
+        "height": 70,
+        "colour": "#FFA8401A"
+      },
+      {
+        "kind": "fill",
+        "x": 37,
+        "y": 106,
+        "width": 110,
+        "height": 70,
+        "colour": "#FF9A8F7C"
+      },
+      {
+        "kind": "fill",
+        "x": 37,
+        "y": 104,
+        "width": 110,
+        "height": 68,
+        "colour": "#FFD9D0C0"
+      },
+      {
+        "kind": "fill",
+        "x": 45,
+        "y": 108,
+        "width": 94,
+        "height": 54,
+        "colour": "#FFFBF7EE"
+      },
+      {
+        "kind": "fill",
+        "x": 45,
+        "y": 108,
+        "width": 94,
+        "height": 1,
+        "colour": "#FFFFFFFF"
+      },
+      {
+        "kind": "fill",
+        "x": 45,
+        "y": 161,
+        "width": 94,
+        "height": 1,
+        "colour": "#FFE4DCCB"
+      },
+      {
+        "kind": "bold",
+        "x": 53,
+        "y": 114,
+        "width": 80,
+        "line": 8,
+        "scale": 1,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "fill",
+        "x": 119,
+        "y": 130,
+        "width": 3,
+        "height": 16,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "fill",
+        "x": 83,
+        "y": 143,
+        "width": 37,
+        "height": 3,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "fill",
+        "x": 86,
+        "y": 141,
+        "width": 2,
+        "height": 7,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "fill",
+        "x": 88,
+        "y": 139,
+        "width": 2,
+        "height": 11,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "fill",
+        "x": 90,
+        "y": 137,
+        "width": 2,
+        "height": 15,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "stamp",
+        "x": 98,
+        "y": 88,
+        "width": 64,
+        "height": 22,
+        "line": 4,
+        "turn": 9,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "fill",
+        "x": 11,
+        "y": 192,
+        "width": 168,
+        "height": 25,
+        "colour": "#FF2B1A12"
+      },
+      {
+        "kind": "image",
+        "x": 17,
+        "y": 200,
+        "width": 9,
+        "height": 9,
+        "image": "jsagents:gui/mark/brent_dark"
+      },
+      {
+        "kind": "small_bold",
+        "x": 29,
+        "y": 202,
+        "width": 44,
+        "line": 5,
+        "scale": 1,
+        "colour": "#FFF3E9DC"
+      },
+      {
+        "kind": "image",
+        "x": 71,
+        "y": 200,
+        "width": 9,
+        "height": 9,
+        "image": "jsagents:gui/mark/gft_dark"
+      },
+      {
+        "kind": "small_bold",
+        "x": 83,
+        "y": 202,
+        "width": 44,
+        "line": 6,
+        "scale": 1,
+        "colour": "#FFF3E9DC"
+      },
+      {
+        "kind": "image",
+        "x": 126,
+        "y": 200,
+        "width": 9,
+        "height": 9,
+        "image": "jsagents:gui/mark/orion_dark"
+      },
+      {
+        "kind": "small_bold",
+        "x": 138,
+        "y": 202,
+        "width": 44,
+        "line": 7,
+        "scale": 1,
+        "colour": "#FFF3E9DC"
+      }
+    ]
+  },
+  "code_font": "jscore:fixed_5x8",
+  "folios": "sequential"
+}
