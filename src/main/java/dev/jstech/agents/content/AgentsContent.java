@@ -11,6 +11,8 @@ import dev.jstech.agents.JsAgents;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.model.AgentModels;
 import dev.jstech.agents.model.Brand;
+import dev.jstech.agents.server.duty.AgentSite;
+import dev.jstech.agents.server.duty.DutyWork;
 import dev.jstech.computers.api.ComputersRegisterEvent;
 import dev.jstech.computers.api.ai.LanguageModelDef;
 import dev.jstech.computers.os.HostScope;
@@ -76,10 +78,13 @@ public final class AgentsContent {
                     MARKS.get(model.brand()), TILES.get(model.brand()), model.parameters(), model.window(),
                     model.tokens()));
         }
+        final AgentSite site = new AgentSite();
         for (final Brand brand : Brand.values()) {
             event.program(windowed(brand));
             event.program(typed(brand));
             event.shellCommand(new AgentCommand(brand));
+            event.work(terminal(brand), new DutyWork(brand));
+            event.site(terminal(brand), site);
         }
     }
 
