@@ -7,9 +7,13 @@
  */
 package dev.jstech.agents;
 
+import dev.jstech.agents.content.AgentsContent;
+import dev.jstech.computers.api.ComputersRegisterEvent;
+import dev.jstech.core.datagen.ContentData;
 import net.minecraft.resources.ResourceLocation;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.data.event.GatherDataEvent;
 
 /**
  * J's Agents: Brent, GFT and Orion on the computers of J's Computers. Their models are found in the world and run on
@@ -21,7 +25,9 @@ public final class JsAgents {
     public static final String MODID = "jsagents";
 
     public JsAgents(final IEventBus modBus) {
-        // What it brings registers itself on this bus.
+        AgentsContent.CONTENT.register(modBus);
+        modBus.addListener(ComputersRegisterEvent.class, AgentsContent::computers);
+        modBus.addListener(GatherDataEvent.class, event -> ContentData.gather(event, AgentsContent.CONTENT));
     }
 
     /** A name in the mod's namespace. */
