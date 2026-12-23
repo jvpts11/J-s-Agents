@@ -1,0 +1,116 @@
+# ============================================================
+# Java
+# ============================================================
+*.class
+*.log
+*.ctxt
+.mtj.tmp/
+hs_err_pid*
+replay_pid*
+
+# ============================================================
+# Java archives
+# ============================================================
+*.jar
+*.war
+*.nar
+*.ear
+*.zip
+*.tar.gz
+*.rar
+!gradle/wrapper/gradle-wrapper.jar
+
+# ============================================================
+# Gradle
+# ============================================================
+.gradle/
+build/
+!gradle-wrapper.properties
+
+# Datagen metadata cache: generated assets ARE committed, this hash cache is not.
+/src/generated/resources/.cache/
+
+# ============================================================
+# IntelliJ IDEA
+# ============================================================
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# ============================================================
+# Eclipse / VS Code
+# ============================================================
+.classpath
+.project
+.settings/
+# Anchored to the root and to each subproject, where the IDE writes its output: an unanchored "bin/" also
+# matches a resource folder of that name (the icons of binary files) and drops it without a word.
+/bin/
+/*/bin/
+.vscode/
+
+# ============================================================
+# NeoForge / Minecraft runtime
+# ============================================================
+# Anchored to the root on purpose: an unanchored "run/" also matches a source
+# package of that name, which would drop it from the repository without a word.
+/run/
+/runs/
+logs/
+
+# ============================================================
+# Operating system
+# ============================================================
+.DS_Store
+Thumbs.db
+desktop.ini
+*~
+*.bak
+*.swp
+
+# The mods it stands on, as the continuous integration fetches them.
+/.series/
+
+# ============================================================
+# Local files
+# ============================================================
+.local/
+local/
+*.local
+
+# ============================================================
+# AI assistant configuration and instructions (never commit yours; see AI_POLICY.md)
+# ============================================================
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.mcp.json
+AGENTS.md
+.codex/
+GEMINI.md
+.gemini/
+.cursor/
+.cursorrules
+.cursorignore
+.cursorindexingignore
+.windsurf/
+.windsurfrules
+.aider*
+.clinerules
+.clinerules/
+.roo/
+.roomodes
+.continue/
+.trae/
+.kiro/
+.junie/
+.aiassistant/
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
+.copilot/
+
+# Local archive of released jars (one per tagged version); the releases themselves live on GitHub.
+releases/

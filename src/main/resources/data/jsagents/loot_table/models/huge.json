@@ -1,0 +1,54 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "jsc:disk_nvme_4t",
+          "weight": 6,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:epic"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "jsc:disk_nvme_16t",
+          "weight": 3,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:orion_ultra"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "jsc:disk_nvme_16t",
+          "weight": 1,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:legend"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "jsc:disk_nvme_16t",
+          "weight": 1,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:gft_big_chungus"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

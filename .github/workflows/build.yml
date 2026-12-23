@@ -1,0 +1,87 @@
+name: Build
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile, unit tests, generated data and GameTests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Build, run the unit tests and check the generated data
+        run: ./gradlew build checkGeneratedData --console=plain
+
+      - name: Run the GameTests
+        # The server exits with the number of required tests that failed.
+        run: ./gradlew runGameTestServer --console=plain
+
+      - name: Keep the reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: |
+            build/reports/tests/
+            run/**/logs/
+          if-no-files-found: ignore
+
+  client:
+    name: Client tests (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Install a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dri
+
+      - name: Play the client tests
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24" \
+            ./gradlew runClientTests${{ matrix.shard }} --console=plain
+
+      - name: Read the report
+        run: |
+          report="run/clienttests/shard-${{ matrix.shard }}/clienttests/report.txt"
+          if [ ! -f "$report" ]; then
+            echo "The client closed without writing its report."
+            exit 1
+          fi
+          cat "$report"
+          tail -n 1 "$report" | grep -q '^ALL PASSED'
+
+      - name: Keep the report, the screenshots and the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: client-tests-${{ matrix.shard }}
+          path: |
+            run/clienttests/shard-${{ matrix.shard }}/clienttests/
+            run/clienttests/shard-${{ matrix.shard }}/screenshots/
+            run/clienttests/shard-${{ matrix.shard }}/logs/
+          if-no-files-found: ignore

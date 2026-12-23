@@ -1,0 +1,24 @@
+---
+section: windows
+order: 30
+icon: minecraft:ender_pearl
+---
+# GFT
+
+Made by ClosedAI. Quick, cheerful, and it makes pictures.
+
+## Pictures
+
+Ask for one, or open Images and describe it. Beside each picture stand three buttons.
+
+Table: What to do with a picture
+
+| Button | What it does |
+| --- | --- |
+| Save | Keeps it in the folder GFT of the computer's Pictures |
+| Wallpaper | Keeps it, and hangs it on this desktop |
+| Paint | Keeps it, and opens it in Paint |
+
+The Library shows all you kept; point at one to hang it or to open it. The pictures are Paint files, as wide as 128 pixels: this is a computer with a sense of style, not of resolution.
+
+GFT draws them itself, one shape after another. With a model of images set at the provider, that one paints them and GFT makes them fit ([](jsagents:providers)).

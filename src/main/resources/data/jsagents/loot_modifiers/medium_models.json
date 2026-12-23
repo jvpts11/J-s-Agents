@@ -1,0 +1,39 @@
+{
+  "type": "neoforge:add_table",
+  "conditions": [
+    {
+      "condition": "minecraft:any_of",
+      "terms": [
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/datacenter/advanced_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/standard_vault"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/advanced"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/advanced_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/exa"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/exa_main"
+        }
+      ]
+    },
+    {
+      "condition": "minecraft:random_chance",
+      "chance": 0.15
+    }
+  ],
+  "table": "jsagents:models/medium"
+}

@@ -1,0 +1,52 @@
+# Mod metadata for J's Agents.
+# Values are filled in from gradle.properties at build time.
+
+modLoader = "javafml"
+loaderVersion = "${loader_version_range}"
+license = "${mod_license}"
+
+[[mods]]
+modId = "${mod_id}"
+version = "${mod_version}"
+displayName = "${mod_name}"
+authors = "${mod_authors}"
+description = '''
+${mod_description}
+'''
+credits = "The logo's letters: Minercraftory by Jayvee D. Enaguas (GrandChaos9000), CC BY-SA 3.0."
+# The mark the mods list shows at the head of the mod's page.
+logoFile = "${mod_id}_logo.png"
+logoBlur = true
+
+# The square icon, for mod-list screens that show one.
+[modproperties.${mod_id}]
+catalogueImageIcon = "${mod_id}_icon.png"
+
+[[dependencies.${mod_id}]]
+modId = "neoforge"
+type = "required"
+versionRange = "[${neo_version},)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "minecraft"
+type = "required"
+versionRange = "${minecraft_version_range}"
+ordering = "NONE"
+side = "BOTH"
+
+# J's Computers and J's Core, from the version whose public API the add-on is written against.
+[[dependencies.${mod_id}]]
+modId = "jscore"
+type = "required"
+versionRange = "[${jstech_version},)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies.${mod_id}]]
+modId = "jsc"
+type = "required"
+versionRange = "[${jstech_version},)"
+ordering = "AFTER"
+side = "BOTH"
