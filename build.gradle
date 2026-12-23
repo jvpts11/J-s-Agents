@@ -1,0 +1,115 @@
+// J's Agents: an add-on of J's Computers, built on its public API and J's Core's alone; the unit tests hold it to that.
+plugins {
+    id 'java-library'
+    id 'idea'
+    id 'net.neoforged.moddev' version '2.0.141'
+    id 'dev.jstech.core' version '0.7.0a'
+}
+
+group = mod_group_id
+// A build off the tagged release commit says which commit it is of.
+version = providers.gradleProperty('release').isPresent() ? mod_version
+        : "${mod_version}-SNAPSHOT." + providers.exec {
+            commandLine 'git', 'rev-parse', '--short', 'HEAD'
+            ignoreExitValue = true
+        }.standardOutput.asText.map { it.trim() ?: 'local' }.get()
+
+base {
+    archivesName = "${mod_id}-${minecraft_version}"
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+repositories {
+    mavenCentral()
+}
+
+// The provider the tests ask, shared by the unit tests and the tests in the game.
+sourceSets {
+    test.java.srcDir 'src/fixtures/java'
+    gametest.java.srcDir 'src/fixtures/java'
+}
+
+neoForge {
+    version = project.neo_version
+
+    parchment {
+        mappingsVersion = project.parchment_mappings_version
+        minecraftVersion = project.parchment_minecraft_version
+    }
+
+    runs {
+        configureEach {
+            logLevel = org.slf4j.event.Level.INFO
+        }
+        // The client tests shared out between two windows: runClientTests0 runClientTests1 --parallel, or runClientTests
+        // for one window with them all. -PctOnly=<word>[,<word>...] plays those whose names hold any of the words.
+        2.times { shard ->
+            create("clientTests${shard}") {
+                client()
+                sourceSet = sourceSets.gametest
+                gameDirectory = project.file("run/clienttests/shard-${shard}")
+                programArguments.addAll '--width', '960', '--height', '640'
+                systemProperty 'jstestkit.clienttests', 'true'
+                systemProperty 'jstestkit.clienttests.shard', "${shard}"
+                systemProperty 'jstestkit.clienttests.shards', '2'
+                systemProperty 'jstestkit.clienttests.only', providers.gradleProperty('ctOnly').getOrElse('')
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation("dev.jstech:computers:${jstech_version}") { transitive = false }
+
+    testImplementation platform('org.junit:junit-bom:5.11.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    // The JSON library the game brings, at its version: what goes to a provider is read and written with it.
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+    // And the one of settings files.
+    testImplementation 'com.electronwill.night-config:toml:3.8.3'
+    testRuntimeOnly 'org.slf4j:slf4j-nop:2.0.9'
+    // The check of what the add-on uses reads the promises, and the classes, from the very mods it is built on.
+    testRuntimeOnly("dev.jstech:computers:${jstech_version}") { transitive = false }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-Xlint:all,-processing,-classfile,-serial,-try'
+}
+
+tasks.named('test', Test).configure {
+    useJUnitPlatform()
+    dependsOn tasks.named('classes')
+}
+
+// The licence travels in the jar.
+tasks.named('jar', Jar).configure {
+    from('COPYING', 'COPYING.LESSER') {
+        into 'META-INF'
+    }
+}
+
+// Expands the declared properties into the mod metadata template. A missing property is an error.
+var generateModMetadata = tasks.register('generateModMetadata', ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            neo_version            : neo_version,
+            loader_version_range   : loader_version_range,
+            jstech_version         : jstech_version,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : project.version.toString(),
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+    ]
+    inputs.properties replaceProperties
+    expand replaceProperties
+    from 'src/main/templates'
+    into 'build/generated/sources/modMetadata'
+}
+sourceSets.main.resources.srcDir generateModMetadata
+neoForge.ideSyncTask generateModMetadata

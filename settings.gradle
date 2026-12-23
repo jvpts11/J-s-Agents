@@ -1,0 +1,13 @@
+pluginManagement {
+    repositories {
+        // J's Core's Gradle plugin, published there from the series' repository (see README.md).
+        mavenLocal()
+        gradlePluginPortal()
+    }
+}
+
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+rootProject.name = 'J-s-Agents'
