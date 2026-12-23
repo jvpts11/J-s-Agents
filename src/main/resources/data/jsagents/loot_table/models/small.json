@@ -1,0 +1,54 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "jsc:usb_flash_drive_64g",
+          "weight": 4,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:orion_nano"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "jsc:usb_flash_drive_64g",
+          "weight": 4,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:gft_tiny"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "jsc:usb_flash_drive_64g",
+          "weight": 4,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:ode"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "jsc:usb_flash_drive_64g",
+          "weight": 2,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:orion_flash_lite"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

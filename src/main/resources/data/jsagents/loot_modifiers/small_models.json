@@ -1,0 +1,103 @@
+{
+  "type": "neoforge:add_table",
+  "conditions": [
+    {
+      "condition": "minecraft:any_of",
+      "terms": [
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/datacenter/standard"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/datacenter/standard_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/datacenter/advanced"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/datacenter/advanced_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/standard"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/standard_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/advanced"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/advanced_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/exa"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hyperscale_datacenter/exa_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hacker_den/standard"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hacker_den/standard_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hacker_den/advanced"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/hacker_den/advanced_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/startup/standard"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/startup/standard_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/startup/advanced"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/startup/advanced_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/university_lab/standard"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/university_lab/standard_main"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/university_lab/advanced"
+        },
+        {
+          "condition": "neoforge:loot_table_id",
+          "loot_table_id": "jsc:chests/abandoned/university_lab/advanced_main"
+        }
+      ]
+    },
+    {
+      "condition": "minecraft:random_chance",
+      "chance": 0.2
+    }
+  ],
+  "table": "jsagents:models/small"
+}

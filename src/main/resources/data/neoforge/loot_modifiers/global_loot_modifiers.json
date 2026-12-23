@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "entries": [
+    "jsagents:small_models",
+    "jsagents:medium_models",
+    "jsagents:large_models",
+    "jsagents:huge_models"
+  ]
+}

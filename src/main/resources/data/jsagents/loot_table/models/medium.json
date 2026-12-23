@@ -1,0 +1,43 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": 1,
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "jsc:disk_ssd_500g",
+          "weight": 3,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:poem"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "jsc:disk_ssd_500g",
+          "weight": 3,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:orion_flash"
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "jsc:disk_ssd_500g",
+          "weight": 3,
+          "functions": [
+            {
+              "function": "jsc:pretrained_model",
+              "language": "jsagents:gft_medium"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
