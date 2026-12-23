@@ -1,0 +1,44 @@
+name: Set up the build
+description: Java, Gradle, and J's Core and J's Computers in the local Maven repository
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - uses: gradle/actions/setup-gradle@v6
+      with:
+        cache-read-only: false
+
+    - name: Read the commit of the series the mod is built on
+      id: series
+      shell: bash
+      run: |
+        echo "commit=$(grep '^jstech_commit=' gradle.properties | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+
+    - name: Reuse the mods built from it before
+      id: built
+      uses: actions/cache@v5
+      with:
+        path: ~/.m2/repository/dev/jstech
+        key: jstech-${{ steps.series.outputs.commit }}
+
+    - name: Fetch the series
+      if: steps.built.outputs.cache-hit != 'true'
+      uses: actions/checkout@v7
+      with:
+        repository: jvpts11/js-tech-series
+        ref: ${{ steps.series.outputs.commit }}
+        path: .series
+
+    - name: Build the mods it stands on
+      # They are on no public Maven yet.
+      if: steps.built.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: .series
+      run: >
+        ./gradlew :core:publishToMavenLocal :computers:publishToMavenLocal :testkit:publishToMavenLocal
+        :gradle-plugin:publishToMavenLocal -Prelease --console=plain
