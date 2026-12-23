@@ -86,7 +86,8 @@ tasks.named('test', Test).configure {
 
 // The licence travels in the jar.
 tasks.named('jar', Jar).configure {
-    from('COPYING', 'COPYING.LESSER') {
+    // As files of their own: with two names and a block, the block would be read as a third thing to put in.
+    from(files('COPYING', 'COPYING.LESSER')) {
         into 'META-INF'
     }
 }
