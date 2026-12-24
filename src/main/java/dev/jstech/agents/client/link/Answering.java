@@ -17,18 +17,20 @@ import dev.jstech.agents.provider.Failure;
 import dev.jstech.agents.provider.Provider;
 import dev.jstech.agents.provider.ProviderClient;
 import dev.jstech.agents.run.IBrain;
+import dev.jstech.agents.talk.Message;
 import dev.jstech.agents.talk.Question;
 import dev.jstech.agents.talk.TalkJson;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.client.Minecraft;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 /**
  * One answer on its way: first a turn with a machine that has the model loaded, then the provider, the player's own
- * or, when they have none for that model, the server's. The player's key stays in the player's game either way.
+ * or, when they have none for that model, the server's. The player's key stays in the player's game either way, and
+ * what the server says of an answer is heard only where it was the server that was asked for one.
  */
 final class Answering {
 
@@ -39,11 +41,19 @@ final class Answering {
     private final UUID about;
     private final Question question;
     private final IBrain.IHearing to;
-    private final UUID turn = UUID.randomUUID();
+    private UUID turn = UUID.randomUUID();
     @Nullable
     private ProviderClient.Call call;
+    /* When the turn was asked for, for as long as nothing was heard of it; NONE once something was. */
+    private int askedAt;
+    private int tries;
     private boolean begun;
     private boolean over;
+
+    private static final int NONE = -1;
+    /* A turn asked for while the computer's screen was closed is asked of nobody: it is asked again, a few times. */
+    private static final int AGAIN = 200;
+    private static final int TRIES = 3;
 
     /** @param provider the player's own provider, or null when the server's is to be asked */
     Answering(final ComputerLink link, final AgentModel model, @Nullable final Provider provider, final UUID about,
@@ -57,8 +67,26 @@ final class Answering {
     }
 
     void begin() {
+        askedAt = Links.now();
         Links.began(turn, this);
-        PacketDistributor.sendToServer(new TakeTurn(link.host(), turn, model.id()));
+        if (!Links.send(new TakeTurn(link.at(), turn, model.id()))) {
+            fail(Failure.of(Failure.Kind.LOST));
+        }
+    }
+
+    void tick(final int now) {
+        if (over || askedAt == NONE || now - askedAt < AGAIN || !Links.hears()) {
+            return;
+        }
+        if (++tries >= TRIES) {
+            fail(Failure.of(Failure.Kind.LOST));
+            return;
+        }
+        // Under another name: should the first have come through after all, it is let go as one nobody needs.
+        final UUID was = turn;
+        turn = UUID.randomUUID();
+        begin();
+        Links.over(was);
     }
 
     /** Stops it, whoever listens told nothing: the player who stopped it knows. */
@@ -67,10 +95,12 @@ final class Answering {
     }
 
     void stands(final TurnStands how) {
+        askedAt = NONE;
         switch (how.how()) {
             case TurnStands.WAITS -> to.queued(how.before());
             case TurnStands.GRANTED -> granted();
             case TurnStands.NOT_SERVED -> fail(Failure.of(Failure.Kind.NOT_SERVED));
+            case TurnStands.TOO_SLOW -> fail(Failure.of(Failure.Kind.MACHINE_TOO_SLOW));
             case TurnStands.LOST -> fail(Failure.of(Failure.Kind.LOST));
             default -> {
                 // A server that says more than this game knows: what it granted already stands.
@@ -79,27 +109,39 @@ final class Answering {
     }
 
     void relayed(final String words) {
-        if (!over) {
+        if (!over && byServer()) {
             to.words(words);
         }
     }
 
     void relayedLast(final RelayOver last) {
-        if (over) {
+        if (over || !byServer()) {
             return;
         }
         if (!last.ok()) {
             fail(new Failure(named(last.how()), last.text()));
             return;
         }
+        final Answer answer;
         try {
-            final Answer answer = new Answer(TalkJson.question(last.text()).messages().getFirst(),
-                    Answer.End.valueOf(last.how()), 0L, 0L);
-            end();
-            to.done(answer);
+            final List<Message> read = TalkJson.question(last.text()).messages();
+            if (read.isEmpty()) {
+                fail(Failure.of(Failure.Kind.BROKEN));
+                return;
+            }
+            answer = new Answer(read.getFirst(), Answer.End.valueOf(last.how()), last.spent().read(),
+                    last.spent().written());
         } catch (final IllegalArgumentException garbled) {
             fail(Failure.of(Failure.Kind.BROKEN));
+            return;
         }
+        end();
+        to.done(answer);
+    }
+
+    /* Whether the server was asked for this one; of any other it has nothing to say. */
+    private boolean byServer() {
+        return begun && provider == null;
     }
 
     private void granted() {
@@ -121,10 +163,9 @@ final class Answering {
             fail(Failure.of(Failure.Kind.TOO_LONG));
             return;
         }
-        for (int at = 0; at < whole.length; at += RelayPart.PART) {
-            final int to = Math.min(whole.length, at + RelayPart.PART);
-            PacketDistributor.sendToServer(new RelayPart(turn, about, to == whole.length,
-                    Arrays.copyOfRange(whole, at, to)));
+        for (int from = 0; from < whole.length; from += RelayPart.PART) {
+            final int until = Math.min(whole.length, from + RelayPart.PART);
+            Links.send(new RelayPart(turn, about, until == whole.length, Arrays.copyOfRange(whole, from, until)));
         }
     }
 

@@ -23,7 +23,11 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  */
 public final class AgentsNet {
 
-    private static final String VERSION = "1";
+    /**
+     * What a server and a game have to agree on before they talk: raised by one in every release that changes anything
+     * of what goes between them, a message, its parts or the names in it. A test keeps the shape each number stands for.
+     */
+    public static final String VERSION = "1";
 
     private AgentsNet() {
     }
@@ -35,13 +39,12 @@ public final class AgentsNet {
                         server.tellStanding(sender, computer)));
         ComputerMessages.register(registrar, TakeTurn.TYPE, TakeTurn.CODEC, TakeTurn::host,
                 (message, sender, computer) -> AgentsServer.now().ifPresent(server ->
-                        server.turns().take(sender, computer, message.turn(), message.model())));
+                        server.turns().take(sender, computer, message)));
         ComputerMessages.register(registrar, DoWork.TYPE, DoWork.CODEC, DoWork::host,
                 (message, sender, computer) -> AgentsServer.now().ifPresent(server ->
                         server.does(sender, computer, message)));
-        ComputerMessages.register(registrar, StopWork.TYPE, StopWork.CODEC, StopWork::host,
-                (message, sender, computer) -> AgentsServer.now().ifPresent(server ->
-                        server.work().stop(sender.getUUID())));
+        toServer(registrar, StopWork.TYPE, StopWork.CODEC, (message, sender) -> AgentsServer.now()
+                .ifPresent(server -> server.work().stop(sender.getUUID(), message.ids())));
         toServer(registrar, TurnsKept.TYPE, TurnsKept.CODEC, (message, sender) -> AgentsServer.now()
                 .ifPresent(server -> server.kept(sender.getUUID(), message.turns())));
         toServer(registrar, RelayPart.TYPE, RelayPart.CODEC, (message, sender) -> AgentsServer.now()
@@ -53,6 +56,7 @@ public final class AgentsNet {
         toPlayer(registrar, Standing.TYPE, Standing.CODEC);
         toPlayer(registrar, TurnStands.TYPE, TurnStands.CODEC);
         toPlayer(registrar, WorkDone.TYPE, WorkDone.CODEC);
+        toPlayer(registrar, WorkGoesOn.TYPE, WorkGoesOn.CODEC);
         toPlayer(registrar, RelayWords.TYPE, RelayWords.CODEC);
         toPlayer(registrar, RelayOver.TYPE, RelayOver.CODEC);
     }

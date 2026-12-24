@@ -12,16 +12,21 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import dev.jstech.agents.duty.Duty;
+import dev.jstech.agents.duty.Hears;
 import dev.jstech.agents.model.AgentModels;
 import dev.jstech.agents.model.Brand;
 import dev.jstech.agents.model.Effort;
+import dev.jstech.agents.talk.Nesting;
 import dev.jstech.agents.talk.Piece;
 import dev.jstech.agents.talk.ToolSpec;
+import dev.jstech.agents.text.Plain;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /** The tools the agents are told of, and what they ask for with them read as an {@link Act}. */
 public final class Tools {
@@ -45,6 +50,12 @@ public final class Tools {
     private static final String REPORT = "report";
 
     private static final int MOST_STEPS = 12;
+    private static final int MOST_STEP = 240;
+    private static final int MOST_SOUGHT = 400;
+    private static final int MOST_NAME = 24;
+    /* An agent's name alone, or with the full name of the computer it works on. */
+    private static final Pattern ADDRESS = Pattern.compile(
+            "[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?(?:@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,253}[A-Za-z0-9])?)?");
 
     private static final ToolSpec LISTS = new ToolSpec(LIST, "Lists the files and folders in a folder of this "
             + "computer.",
@@ -127,20 +138,24 @@ public final class Tools {
             "Leaves an agent at work on its own, on this computer or another of this network, after the player is gone."
                     + " Each time it wakes it does what its instructions say, with a run_command, a folder and notes of"
                     + " its own, and it may ask other deployed agents. It can ask the player nothing, so give it every"
-                    + " command its work takes and no other. The player is asked first.",
+                    + " command its work takes and no other. After it reads what a stranger wrote, a web page or an"
+                    + " answer of somebody else's agent, it can only look until it wakes again. The player is asked"
+                    + " first.",
             object("\"name\":" + text("What it is called: small letters, digits and hyphens, as stock-keeper.")
                     + ",\"instructions\":" + text("What it does each time it wakes, whole: what to look at, what to do"
                     + " about it and with which statements, whom to write to, when to report.")
                     + ",\"every_minutes\":" + number("Minutes from one time to the next; 0 to wake only for letters.")
-                    + ",\"takes_letters\":{\"type\":\"boolean\",\"description\":\"Whether other agents may write to it,"
-                    + " which wakes it to answer.\"},\"commands\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
+                    + ",\"letters_from\":{\"type\":\"string\",\"enum\":[\"nobody\",\"mine\",\"network\",\"anybody\"],"
+                    + "\"description\":\"Whose agents may write to it, which wakes it to answer: the player's own"
+                    + " (mine), any on this network, or anybody who reaches it. To a stranger it only answers what a"
+                    + " look at the stock tells.\"},\"commands\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},"
                     + "\"description\":\"The commands it may type. A statement of IQL counts by its verb: iql query"
-                    + " looks, iql send sends to another network, iql craft crafts. The others by their first"
-                    + " word: dir."
+                    + " looks, iql craft crafts, and one that sends names the network it sends to: iql send 'Base B'."
+                    + " Sending all there is of everything is never let. The others count by their first word: dir."
                     + "\"},\"folders\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"description\":"
-                    + "\"Folders it may read and write in besides its own.\"},\"computer\":"
+                    + "\"Folders it may read and write in besides its own; no whole disk.\"},\"computer\":"
                     + text("The other computer it works on, by its name on this network; this one when left out."),
-                    "\"name\",\"instructions\",\"every_minutes\",\"takes_letters\",\"commands\""));
+                    "\"name\",\"instructions\",\"every_minutes\",\"letters_from\",\"commands\""));
     private static final ToolSpec RETIRES = new ToolSpec(RETIRE,
             "Takes a deployed agent of the player's off its work for good. The player is asked first.",
             object("\"name\":" + text("Its name, or its address when it is on another computer."), "\"name\""));
@@ -150,6 +165,9 @@ public final class Tools {
             object("\"message\":" + text("What there is to know, in a sentence or two.") + ",\"urgent\":{\"type\":"
                     + "\"boolean\",\"description\":\"Whether it cannot wait: it reaches their phone too.\"}",
                     "\"message\""));
+    private static final List<ToolSpec> ALL = List.of(LISTS, READS, SEARCHES, WRITES, EDITS, DELETES, FOLDERS, RUNS,
+            SCREENS, PICTURES, PLANS, DELEGATES, LISTS_AGENTS, ASKS, DEPLOYS, RETIRES, REPORTS);
+    private static final List<String> SHOWN = List.of("path", "command", "to", "name", "computer");
     /* What a deployed agent is given where its player gave no number. */
     private static final int USUAL_MINUTES = 10;
     private static final UUID NOBODY = new UUID(0L, 0L);
@@ -189,6 +207,16 @@ public final class Tools {
         return List.of(LISTS, READS, SEARCHES, WRITES, EDITS, RUNS, LISTS_AGENTS, ASKS, REPORTS);
     }
 
+    /** The tools of such an agent while it answers somebody it was not told to trust. */
+    public static List<ToolSpec> ofStranger() {
+        return List.of(RUNS, REPORTS);
+    }
+
+    /** Those of {@code wanted} the agents have, as they are here, whatever else was said of them. */
+    public static List<ToolSpec> known(final List<ToolSpec> wanted) {
+        return ALL.stream().filter(each -> wanted.stream().anyMatch(one -> one.name().equals(each.name()))).toList();
+    }
+
     /** The tools of a helper an agent hands work to. */
     public static List<ToolSpec> ofHelper(final boolean runs) {
         return runs ? List.of(LISTS, READS, SEARCHES, RUNS) : List.of(LISTS, READS, SEARCHES);
@@ -197,6 +225,9 @@ public final class Tools {
     /** What was asked for, read; an {@link Act.Unreadable} when it makes no sense, for the model to be told so. */
     public static Act read(final Piece.Asks asks) {
         final JsonObject in;
+        if (Nesting.isDeep(asks.input())) {
+            return new Act.Unreadable("The input does not read as JSON.");
+        }
         try {
             final JsonElement read = JsonParser.parseString(asks.input());
             if (!read.isJsonObject()) {
@@ -209,21 +240,28 @@ public final class Tools {
         return switch (asks.tool()) {
             case LIST -> new Act.ListFiles(said(in, "path"));
             case READ -> needing(in, new Act.ReadFile(said(in, "path"), count(in, "from"), count(in, "lines")), "path");
-            case SEARCH -> needing(in, new Act.SearchFiles(said(in, "path"), said(in, "text")), "text");
-            case WRITE -> needing(in, new Act.WriteFile(said(in, "path"), said(in, "content")), "path");
-            case EDIT -> needing(in, new Act.EditFile(said(in, "path"), said(in, "old"), said(in, "new")), "path",
-                    "old");
+            case SEARCH -> said(in, "text").length() > MOST_SOUGHT
+                    ? new Act.Unreadable("Look for " + MOST_SOUGHT + " letters at most.")
+                    : needing(in, new Act.SearchFiles(said(in, "path"), said(in, "text")), "text");
+            // Told apart from an empty text: a file is only emptied by one that says so.
+            case WRITE -> holding(in, needing(in, new Act.WriteFile(said(in, "path"), said(in, "content")), "path"),
+                    "content");
+            case EDIT -> holding(in, needing(in, new Act.EditFile(said(in, "path"), said(in, "old"), said(in, "new")),
+                    "path", "old"), "old", "new");
             case DELETE -> needing(in, new Act.DeleteFile(said(in, "path")), "path");
             case FOLDER -> needing(in, new Act.MakeFolder(said(in, "path")), "path");
-            case RUN -> needing(in, new Act.RunCommand(said(in, "command").replace('\n', ' ').strip()), "command");
+            case RUN -> needing(in, new Act.RunCommand(said(in, "command").replace('\n', ' ').replace('\t', ' ')
+                    .strip()), "command");
             case SCREEN -> new Act.SeeScreen();
             case PICTURE -> needing(in, new Act.MakePicture(said(in, "name"), said(in, "description"),
-                    flag(in, "wide"), said(in, "drawing")), "name");
+                    flag(in, "wide"), said(in, "drawing"), false), "name");
             case PLAN -> steps(in);
-            case DELEGATE -> needing(in, new Act.Delegate(said(in, "name"), said(in, "task"),
+            case DELEGATE -> needing(in, new Act.Delegate(named(said(in, "name")), said(in, "task"),
                     flag(in, "commands")), "name", "task");
             case AGENTS -> new Act.ListAgents();
-            case ASK -> needing(in, new Act.AskAgent(said(in, "to").strip(), said(in, "message")), "to", "message");
+            case ASK -> ADDRESS.matcher(said(in, "to").strip()).matches()
+                    ? needing(in, new Act.AskAgent(said(in, "to").strip(), said(in, "message")), "message")
+                    : new Act.Unreadable("\"to\" has to be a name, or an address as list_agents gives them.");
             case DEPLOY -> needing(in, deploy(duty(in)), "name", "instructions");
             case RETIRE -> needing(in, new Act.Retire(said(in, "name").strip()), "name");
             case REPORT -> needing(in, new Act.Report(said(in, "message"), flag(in, "urgent")), "message");
@@ -231,23 +269,23 @@ public final class Tools {
         };
     }
 
-    /* On the smallest model and with no id yet: whoever has it deployed says which model it runs on. */
     /* One that could not work is sent back to who proposes it, before the player is asked anything. */
     private static Act deploy(final Duty duty) {
         return duty.wrong().<Act>map(Act.Unreadable::new).orElseGet(() -> new Act.Deploy(duty));
     }
 
+    /* On the smallest model and with no id yet: whoever has it deployed says which model it runs on. */
     private static Duty duty(final JsonObject in) {
         final int every = in.has("every_minutes") ? count(in, "every_minutes") : USUAL_MINUTES;
         return new Duty(NOBODY, said(in, "name").strip().toLowerCase(Locale.ROOT), said(in, "instructions"), every,
-                flag(in, "takes_letters"), words(all(in, "commands")), all(in, "folders"),
-                AgentModels.ALL.getFirst().id(), Effort.MEDIUM, said(in, "computer").strip());
+                Hears.of(said(in, "letters_from")).orElse(Hears.NOBODY), words(all(in, "commands")),
+                all(in, "folders"), AgentModels.ALL.getFirst().id(), Effort.MEDIUM, said(in, "computer").strip(),
+                false);
     }
 
     /* What it asks leave to type, by the words leave is given by, however much of a line it wrote. */
     private static List<String> words(final List<String> commands) {
-        return commands.stream().flatMap(each -> CommandWords.of(each).stream())
-                .filter(each -> !each.equals(CommandWords.HIDDEN)).distinct().toList();
+        return commands.stream().flatMap(each -> CommandWords.leave(each).stream()).distinct().toList();
     }
 
     private static List<String> all(final JsonObject in, final String key) {
@@ -272,7 +310,34 @@ public final class Tools {
                 return new Act.Unreadable("It needs \"" + key + "\".");
             }
         }
+        // What a player is shown before they say yes has to be what is done, and these are names and lines of a prompt.
+        for (final String key : SHOWN) {
+            if (!Plain.isVisible(said(in, key).replace('\n', ' ').replace('\t', ' '))) {
+                return new Act.Unreadable("\"" + key + "\" holds characters nobody can see. Write it without them.");
+            }
+        }
         return act;
+    }
+
+    /* Has those be texts of a length a file has: anything else there is a slip, and would write a file of nothing. */
+    private static Act holding(final JsonObject in, final Act act, final String... keys) {
+        for (final String key : keys) {
+            if (!(in.get(key) instanceof JsonPrimitive text) || !text.isString()) {
+                return new Act.Unreadable("It needs \"" + key + "\", as one text.");
+            }
+            if (text.getAsString().length() > Act.MOST_TEXT) {
+                return new Act.Unreadable("\"" + key + "\" is more than a file holds.");
+            }
+        }
+        return act;
+    }
+
+    /* A name a line of the screen takes: small letters, digits and hyphens. */
+    private static String named(final String name) {
+        final String plain = name.strip().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-");
+        final String one = plain.replaceAll("^-|-$", "");
+        final String some = one.substring(0, Math.min(one.length(), MOST_NAME)).replaceAll("-$", "");
+        return some.isEmpty() ? "helper" : some;
     }
 
     private static Act steps(final JsonObject in) {
@@ -280,7 +345,8 @@ public final class Tools {
         if (in.get("steps") instanceof JsonArray given) {
             for (final JsonElement each : given) {
                 if (each.isJsonPrimitive() && !each.getAsString().isBlank() && steps.size() < MOST_STEPS) {
-                    steps.add(each.getAsString().replace('\n', ' ').strip());
+                    final String step = each.getAsString().replace('\n', ' ').strip();
+                    steps.add(step.substring(0, Math.min(step.length(), MOST_STEP)));
                 }
             }
         }

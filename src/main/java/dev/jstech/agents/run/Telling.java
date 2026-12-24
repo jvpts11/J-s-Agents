@@ -22,12 +22,29 @@ public final class Telling {
                 : outcome.text();
     }
 
+    /**
+     * Where what came of an act comes from, for it to be told apart as the words of whoever wrote them; empty for one
+     * the mod itself tells the outcome of.
+     */
+    static String source(final Act act, final String folder) {
+        return switch (act) {
+            case Act.ReadFile read -> "file " + Paths.from(folder, read.path());
+            case Act.ListFiles list -> "list of the folder " + orName(Paths.from(folder, list.path()), folder);
+            case Act.SearchFiles search -> "search in the folder " + orName(Paths.from(folder, search.path()), folder);
+            case Act.RunCommand run -> "what the command " + run.command() + " printed";
+            case Act.ListAgents ignored -> "list of the agents";
+            case Act.AskAgent ask -> "answer of the agent " + ask.to();
+            default -> "";
+        };
+    }
+
     /** What an act does, briefly, its path as it reads from {@code folder}: what it names is never translated. */
     public static String brief(final Act act, final String folder) {
         return switch (act) {
             case Act.ListFiles list -> orName(Paths.from(folder, list.path()), folder);
             case Act.ReadFile read -> Paths.from(folder, read.path());
-            case Act.SearchFiles search -> "\"" + search.text() + "\"";
+            case Act.SearchFiles search -> "\"" + search.text() + "\" in "
+                    + orName(Paths.from(folder, search.path()), folder);
             case Act.WriteFile write -> Paths.from(folder, write.path());
             case Act.EditFile edit -> Paths.from(folder, edit.path());
             case Act.DeleteFile delete -> Paths.from(folder, delete.path());

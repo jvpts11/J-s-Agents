@@ -29,7 +29,14 @@ final class SidePanel {
     private final AgentWindow window;
     private final AgentSession session;
     private final Brand brand;
+    /* How far down the list was turned, how tall it came out, and the room it stood in as it was last drawn. */
+    private int down;
+    private int tall;
+    private int[] room = {0, 0, 0};
+    /* The chat whose cross was pressed once, which a second press deletes. */
+    private String sure = "";
 
+    private static final int STEP = 30;
     private static final int WIDE = WindowLayout.SIDE;
     private static final int ROW = 15;
     private static final int LIT = 14;
@@ -60,11 +67,28 @@ final class SidePanel {
         if (brand != Brand.GFT) {
             at = atWork(pen, c, x, at - 4, page) + 5;
         }
-        if (brand == Brand.BRENT) {
-            at = projects(pen, c, x, at);
-        }
-        chats(pen, c, x, at, y + height - WindowLayout.FOOT - 2);
+        // The projects and the chats turn together, between the buttons over them and the foot under them.
+        final int from = at;
+        final int to = y + height - WindowLayout.FOOT - 2;
+        room = new int[] {x, from, to};
+        down = Math.clamp(down, 0, Math.max(0, tall - (to - from)));
+        pen.between(x, from, WIDE - 1, to, () -> {
+            int next = from - down;
+            if (brand == Brand.BRENT) {
+                next = projects(pen, c, x, next);
+            }
+            tall = chats(pen, c, x, next) - from + down;
+        });
         foot(pen, c, x, y + height - WindowLayout.FOOT);
+    }
+
+    /** Whether the pointer is over the list. */
+    boolean over(final Pen pen) {
+        return room[2] > room[1] && pen.over(room[0], room[1], WIDE - 1, room[2] - room[1]);
+    }
+
+    void scroll(final int by) {
+        down = Math.max(0, down + by * STEP);
     }
 
     private int newChat(final Pen pen, final WindowLook.Colours c, final int x, final int y) {
@@ -115,10 +139,10 @@ final class SidePanel {
     }
 
     /* The chats kept, GFT's told by how long ago they were. */
-    private void chats(final Pen pen, final WindowLook.Colours c, final int x, final int y, final int end) {
+    private int chats(final Pen pen, final WindowLook.Colours c, final int x, final int y) {
         final List<ChatShelf.Chat> all = session.shelf().chats();
         if (all.isEmpty()) {
-            return;
+            return y;
         }
         final long day = System.currentTimeMillis() - DAY;
         int at = y;
@@ -133,19 +157,34 @@ final class SidePanel {
                 pen.small(AgentTexts.say(earlier ? AgentTexts.EARLIER : AgentTexts.TODAY), x + 10, at, c.dim());
                 at += LABEL;
             }
-            if (at + LIT > end) {
-                return;
-            }
             final int here = at;
             at = row(pen, c, x, at, Icon.CHAT, chat.title(), chat.id().equals(session.chat()),
                     () -> window.open(chat));
             if (pen.over(x + 5, here, WIDE - 11, LIT)) {
-                final int cross = x + WIDE - 15;
-                pen.fill(cross - 3, here + 1, 11, LIT - 2, c.sel());
-                Icon.CROSS.draw(pen, cross, here + 5, c.dim(), c.dim());
-                pen.spot(cross - 4, here, 13, LIT, () -> window.delete(chat));
+                cross(pen, c, chat, x + WIDE - 8, here);
             }
         }
+        return at + 2;
+    }
+
+    /* The first press on the cross only asks: a chat deleted is gone from the computer. */
+    private void cross(final Pen pen, final WindowLook.Colours c, final ChatShelf.Chat chat, final int right,
+                       final int y) {
+        final boolean asked = sure.equals(chat.id());
+        final String words = AgentTexts.say(DutyTexts.SURE);
+        final int wide = asked ? pen.smallWidth(words) + 6 : 11;
+        pen.fill(right - wide, y + 1, wide, LIT - 2, c.sel());
+        if (asked) {
+            pen.small(words, right - wide + 3, y + 4, c.troubleInk());
+        } else {
+            Icon.CROSS.draw(pen, right - 7, y + 5, c.dim(), c.dim());
+        }
+        pen.spot(right - wide - 1, y, wide + 1, LIT, () -> {
+            sure = asked ? "" : chat.id();
+            if (asked) {
+                window.delete(chat);
+            }
+        });
     }
 
     private int row(final Pen pen, final WindowLook.Colours c, final int x, final int y, final Icon icon,

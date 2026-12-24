@@ -12,6 +12,7 @@ import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.client.link.AgentSession;
 import dev.jstech.agents.client.link.ChatShelf;
 import dev.jstech.agents.net.DoWork;
+import dev.jstech.agents.net.Standing;
 import dev.jstech.computers.api.client.Desktops;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -47,7 +48,7 @@ final class ProjectPanel {
 
     /** The files may have changed: they are read again the next time they are shown. */
     void changed() {
-        if (!session.run().busy()) {
+        if (!session.busy()) {
             listed = "";
         }
     }
@@ -106,12 +107,21 @@ final class ProjectPanel {
         });
     }
 
+    /** Whether that name is another project's already. */
+    private boolean taken() {
+        final String called = name.text().strip();
+        return (old == null || !old.name().equals(called)) && session.shelf().project(called).isPresent();
+    }
+
     void form(final Pen pen, final WindowLook.Colours c, final int x, final int y, final int w, final int h,
               final Runnable onDone) {
         int at = field(pen, c, x, y, w, 1, AgentTexts.say(AgentTexts.NAME), name);
         at = field(pen, c, x, at, w, 1, AgentTexts.say(AgentTexts.FOLDER), folder);
         final int lines = Math.max(2, (y + h - at - 40) / Pen.LINE);
         at = field(pen, c, x, at, w, lines, AgentTexts.say(AgentTexts.INSTRUCTIONS), instructions);
+        if (taken()) {
+            pen.smallTo(AgentTexts.say(AgentTexts.NAME_TAKEN), x + w, y, c.troubleInk());
+        }
         int along = x;
         along += pen.button(AgentTexts.say(AgentTexts.SAVE), along, at, c, true, () -> {
             if (save()) {
@@ -153,16 +163,13 @@ final class ProjectPanel {
 
     private boolean save() {
         final String called = name.text().strip();
-        if (called.isEmpty() || folder.text().isBlank()) {
-            writing = called.isEmpty() ? name : folder;
+        if (called.isEmpty() || folder.text().isBlank() || taken()) {
+            writing = called.isEmpty() || taken() ? name : folder;
             return false;
         }
-        final ChatShelf.Project fresh = new ChatShelf.Project(called, Paths.in(session.folder(), folder.text()),
-                instructions.text().strip());
-        if (old != null && !old.name().equals(called)) {
-            session.shelf().forget(old);
-        }
-        session.shelf().keep(fresh);
+        final ChatShelf.Project fresh = new ChatShelf.Project(called, Paths.in(session.folder(), folder.text(),
+                session.link().standing().map(Standing::home).orElse("")), instructions.text().strip());
+        session.shelf().keep(fresh, old == null ? "" : old.name());
         // The folder may be a new one, for a project that begins from nothing.
         session.link().work(DoWork.Kind.FOLDER, fresh.folder(), "", null, done -> Desktops.filesChanged());
         session.begin(fresh);

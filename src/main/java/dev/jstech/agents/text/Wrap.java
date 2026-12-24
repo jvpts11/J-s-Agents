@@ -14,6 +14,8 @@ import java.util.function.ToIntFunction;
 /** Breaks words into lines of a width, at the spaces between them where there are any. */
 public final class Wrap {
 
+    private static final int STRETCH = 32;
+
     private Wrap() {
     }
 
@@ -54,9 +56,20 @@ public final class Wrap {
     private static void line(final String text, final int from, final int to, final int width,
                              final ToIntFunction<String> measure, final List<Span> out) {
         int start = from;
-        while (to - start > 1 && measure.applyAsInt(text.substring(start, to)) > width) {
+        while (to - start > 1) {
+            /*
+             * Looked for no further than twice as far as fits: measuring all that is left for each line of a long text
+             * would take the square of its length, again every time it is drawn.
+             */
             int fits = start + 1;
-            int past = to;
+            int past = Math.min(to, start + STRETCH);
+            while (past < to && measure.applyAsInt(text.substring(start, past)) <= width) {
+                fits = past;
+                past = (int) Math.min(to, start + 2L * (past - start));
+            }
+            if (past == to && measure.applyAsInt(text.substring(start, to)) <= width) {
+                break;
+            }
             // The width grows with the letters, so how many fit is found by halving.
             while (past - fits > 1) {
                 final int middle = (fits + past) >>> 1;

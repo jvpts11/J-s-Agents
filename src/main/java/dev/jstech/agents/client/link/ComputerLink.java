@@ -9,19 +9,19 @@ package dev.jstech.agents.client.link;
 
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.net.AskStanding;
+import dev.jstech.agents.net.At;
 import dev.jstech.agents.net.DoWork;
 import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.net.StopWork;
 import dev.jstech.agents.net.WorkDone;
 import dev.jstech.computers.host.IHostAddress;
-import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
-import net.neoforged.neoforge.network.PacketDistributor;
 import org.jetbrains.annotations.Nullable;
 
 /** One computer an agent is open on, from the player's side: how it stands, and the work done on it. */
@@ -39,14 +39,43 @@ public final class ComputerLink {
     private static int ids;
 
     private static final String NO_ANSWER = "The computer did not answer.";
+    private static final String NOT_KNOWN = "The computer did not answer, so nobody knows whether that was done. Look"
+            + " before you do it again.";
     private static final int ASK_EVERY = 40;
-    /* A message about a computer whose screen the player closed is never answered. */
+    /*
+     * A message about a computer whose screen the player closed is never answered. The server says every few seconds
+     * what is still under way, and what it says goes on, waits on.
+     */
     private static final int LONGEST = 200;
+    /* A server that says nothing at all stands still, and may do it yet; past this the player is told all the same. */
+    private static final int LONGEST_SILENCE = 2_400;
     private static final int LONGEST_COMMAND = 2_600;
     /* A little over what the server waits for another agent's answer. */
     private static final int LONGEST_LETTER = 7_600;
 
-    private record Waiting(Consumer<WorkDone> then, int until) {
+    /** Something asked for, how long it may go without a word of it, and for how long it has. */
+    private static final class Waiting {
+
+        private final Consumer<WorkDone> then;
+        private final boolean changes;
+        private final int longest;
+        private int waited;
+        private int silent;
+
+        Waiting(final Consumer<WorkDone> then, final boolean changes, final int longest) {
+            this.then = then;
+            this.changes = changes;
+            this.longest = longest;
+        }
+
+        boolean late(final boolean hears) {
+            if (hears) {
+                waited++;
+            } else {
+                silent++;
+            }
+            return waited >= longest || silent >= LONGEST_SILENCE;
+        }
     }
 
     ComputerLink(final IHostAddress host) {
@@ -57,11 +86,16 @@ public final class ComputerLink {
         return host;
     }
 
+    /** Which computer it is: the one it said it was, whichever one its rack's screen is turned to since. */
+    At at() {
+        return standing == null ? new At(host, Optional.empty()) : standing.at();
+    }
+
     /** Asks how it stands, now and again, for as long as something calls this. */
     public void watch() {
         if (Links.now() - askedAt >= ASK_EVERY) {
             askedAt = Links.now();
-            PacketDistributor.sendToServer(new AskStanding(host));
+            Links.send(new AskStanding(host));
         }
     }
 
@@ -91,32 +125,40 @@ public final class ComputerLink {
         return Optional.ofNullable(best);
     }
 
-    /** Has something done there, and {@code then} told what came of it, once. */
-    public void work(final DoWork.Kind kind, final String path, final String text, @Nullable final String before,
-                     final Consumer<WorkDone> then) {
+    /**
+     * Has something done there, and {@code then} told what came of it, once.
+     *
+     * @return the number it goes by, for {@link #stopWork} to stop it
+     */
+    public int work(final DoWork.Kind kind, final String path, final String text, @Nullable final String before,
+                    final Consumer<WorkDone> then) {
         final int id = ++ids;
-        final DoWork work = new DoWork(host, id, DoWork.number(kind), path, text, Optional.ofNullable(before));
+        final DoWork work = new DoWork(at(), id, DoWork.number(kind), path, text, Optional.ofNullable(before));
         if (!work.fits()) {
             then.accept(new WorkDone(id, false, "That is more than a file of this computer holds."));
-            return;
+            return id;
         }
-        waiting.put(id, new Waiting(then, Links.now() + switch (kind) {
+        waiting.put(id, new Waiting(then, kind.changes(), switch (kind) {
             case RUN, SEARCH -> LONGEST_COMMAND;
             case LETTER -> LONGEST_LETTER;
             default -> LONGEST;
         }));
-        PacketDistributor.sendToServer(work);
+        if (!Links.send(work)) {
+            done(new WorkDone(id, false, NO_ANSWER));
+        }
+        return id;
     }
 
     /** Whether that is no answer of the computer's: it never came, and nothing is known of what was asked. */
     public static boolean unanswered(final WorkDone done) {
-        return !done.ok() && done.text().equals(NO_ANSWER);
+        return !done.ok() && (done.text().equals(NO_ANSWER) || done.text().equals(NOT_KNOWN));
     }
 
-    /** Stops what is under way there for this player's agents. */
-    public void stopWork() {
-        if (!waiting.isEmpty()) {
-            PacketDistributor.sendToServer(new StopWork(host));
+    /** Stops those of what is under way there. */
+    public void stopWork(final Collection<Integer> which) {
+        final List<Integer> under = which.stream().filter(waiting::containsKey).limit(StopWork.MOST).toList();
+        if (!under.isEmpty()) {
+            Links.send(new StopWork(under));
         }
     }
 
@@ -128,8 +170,19 @@ public final class ComputerLink {
     void done(final WorkDone done) {
         final Waiting asked = waiting.remove(done.id());
         if (asked != null) {
-            asked.then().accept(done);
+            asked.then.accept(done);
         }
+    }
+
+    /* The server has those under way still. */
+    void goesOn(final Collection<Integer> which) {
+        which.forEach(id -> {
+            final Waiting asked = waiting.get(id);
+            if (asked != null) {
+                asked.waited = 0;
+                asked.silent = 0;
+            }
+        });
     }
 
     void tick(final int now) {
@@ -137,13 +190,14 @@ public final class ComputerLink {
         if (waiting.isEmpty()) {
             return;
         }
-        final List<Integer> late = new ArrayList<>();
+        final boolean hears = Links.hears();
+        final Map<Integer, Waiting> late = new LinkedHashMap<>();
         waiting.forEach((id, asked) -> {
-            if (now >= asked.until()) {
-                late.add(id);
+            if (asked.late(hears)) {
+                late.put(id, asked);
             }
         });
-        late.forEach(id -> done(new WorkDone(id, false, NO_ANSWER)));
+        late.forEach((id, asked) -> done(new WorkDone(id, false, asked.changes ? NOT_KNOWN : NO_ANSWER)));
     }
 
     private void tellKnown(final int now) {

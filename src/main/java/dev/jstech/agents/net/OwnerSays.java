@@ -23,8 +23,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * @param ok    whether there is an answer
  * @param how   how it ended, or what kind of failure it was; said with the last part
  * @param bytes the part, of an answer as {@code TalkJson} writes it
+ * @param spent what the answer took; said with the last part
  */
-public record OwnerSays(UUID ask, boolean last, boolean ok, String how, byte[] bytes) implements CustomPacketPayload {
+public record OwnerSays(UUID ask, boolean last, boolean ok, String how, byte[] bytes, Spent spent)
+        implements CustomPacketPayload {
 
     private static final int HOW = 64;
 
@@ -32,7 +34,7 @@ public record OwnerSays(UUID ask, boolean last, boolean ok, String how, byte[] b
     public static final StreamCodec<RegistryFriendlyByteBuf, OwnerSays> CODEC = StreamCodec.composite(
             UUIDUtil.STREAM_CODEC, OwnerSays::ask, ByteBufCodecs.BOOL, OwnerSays::last, ByteBufCodecs.BOOL,
             OwnerSays::ok, ByteBufCodecs.stringUtf8(HOW), OwnerSays::how, ByteBufCodecs.byteArray(RelayPart.PART),
-            OwnerSays::bytes, OwnerSays::new);
+            OwnerSays::bytes, Spent.CODEC, OwnerSays::spent, OwnerSays::new);
 
     @Override
     public Type<OwnerSays> type() {

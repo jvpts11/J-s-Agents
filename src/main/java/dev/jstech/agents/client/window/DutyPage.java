@@ -10,8 +10,8 @@ package dev.jstech.agents.client.window;
 import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.client.DutyTexts;
 import dev.jstech.agents.client.link.DutyShelf;
-import dev.jstech.agents.provider.Failure;
-import java.util.Arrays;
+import dev.jstech.agents.client.link.Links;
+import dev.jstech.agents.talk.Tokens;
 import java.util.List;
 
 /** The agents left at work: where each is, what wakes it, how it is getting on, and the way to stop it. */
@@ -23,10 +23,13 @@ final class DutyPage {
     /* The one the player pressed to take off once, which a second press does. */
     private String sure = "";
 
+    private static final String ALL = "all";
     private static final int TALL = 58;
     private static final int GAP = 5;
     private static final int LINES = 2;
-    private static final int FOOT = 17;
+    /* What goes under the cards: a line for what went wrong, and the buttons under that. */
+    private static final int FOOT = 25;
+    private static final int BUTTONS = 15;
 
     DutyPage(final AgentWindow window) {
         this.window = window;
@@ -55,7 +58,30 @@ final class DutyPage {
         for (int i = from; i < Math.min(all.size(), from + room); i++) {
             one(all.get(i), pen, c, x, y + (i - from) * (TALL + GAP), w);
         }
-        begin(pen, c, x + w / 2, y + h - FOOT + 2);
+        if (!shelf.said().isEmpty()) {
+            pen.small(pen.cutSmall(shelf.said(), w), x, y + h - FOOT, c.troubleInk());
+        }
+        final int foot = y + h - BUTTONS;
+        begin(pen, c, x + pen.width(AgentTexts.say(DutyTexts.BEGIN)) / 2 + 6, foot);
+        withdraw(pen, c, x + w, foot + 2);
+    }
+
+    /* Every leave the player gave, here and anywhere, taken back at a second press: what stands on their machine. */
+    private void withdraw(final Pen pen, final WindowLook.Colours c, final int right, final int y) {
+        final int given = Links.leaves().all().size();
+        if (given == 0) {
+            return;
+        }
+        final boolean asked = sure.equals(ALL);
+        final String words = asked ? AgentTexts.say(DutyTexts.SURE) : AgentTexts.say(DutyTexts.WITHDRAW, given);
+        final int wide = pen.smallWidth(words);
+        pen.small(words, right - wide, y + 2, pen.over(right - wide, y, wide, 11) ? c.accent() : c.dim());
+        pen.spot(right - wide - 2, y, wide + 4, 11, () -> {
+            if (asked) {
+                Links.leaves().takeAll();
+            }
+            sure = asked ? "" : ALL;
+        });
     }
 
     private void begin(final Pen pen, final WindowLook.Colours c, final int middle, final int y) {
@@ -75,20 +101,30 @@ final class DutyPage {
         pen.bold(pen.cutBold(duty.name(), w - 30 - pen.smallWidth(stands)), x + 17, y + 5, c.ink());
         pen.small(pen.cutSmall(duty.model().shown() + ", " + DutyTexts.effort(duty.effort()) + "  \u00b7  "
                 + AgentTexts.say(DutyTexts.ON, duty.computer()) + "  \u00b7  " + DutyTexts.wakes(duty.every(),
-                duty.letters()), w - 24), x + 17, y + 16, c.dim());
+                duty.hears()) + (duty.mine() ? "" : "  \u00b7  " + duty.owner()), w - 24), x + 17, y + 16, c.dim());
         final String said = !well ? trouble(duty) : duty.last().isEmpty() ? duty.does() : duty.last();
         final List<String> lines = pen.wrapSmall(said.replace('\n', ' '), w - 24, LINES);
         for (int i = 0; i < lines.size(); i++) {
             pen.small(lines.get(i), x + 17, y + 26 + i * Pen.SMALL_LINE, well ? c.soft() : c.troubleInk());
         }
         buttons(duty, pen, c, x + 17, y + TALL - 15);
+        if (duty.questions() > 0L) {
+            pen.smallTo(AgentTexts.say(DutyTexts.ASKED, duty.questions(), Tokens.shown(duty.tokens())), right,
+                    y + TALL - 11, c.dim());
+        }
     }
 
     private void buttons(final DutyShelf.Seen duty, final Pen pen, final WindowLook.Colours c, final int x,
                          final int y) {
         int at = x;
-        at = press(pen, c, at, y, AgentTexts.say(duty.on() ? DutyTexts.PAUSE : DutyTexts.RESUME),
-                () -> shelf.order(duty, duty.on() ? "pause" : "resume"));
+        // Somebody else's is held off by whoever sits at its computer, and nothing more is asked of it.
+        if (duty.mine() ? duty.on() || !duty.held() || duty.here() : duty.on()) {
+            at = press(pen, c, at, y, AgentTexts.say(duty.on() ? DutyTexts.PAUSE : DutyTexts.RESUME),
+                    () -> shelf.order(duty, duty.on() ? "pause" : "resume"));
+        }
+        if (!duty.mine()) {
+            return;
+        }
         if (duty.on() && duty.up() && !duty.awake()) {
             at = press(pen, c, at, y, AgentTexts.say(DutyTexts.WAKE), () -> shelf.order(duty, "wake"));
         }
@@ -119,14 +155,13 @@ final class DutyPage {
             return AgentTexts.say(DutyTexts.AWAKE);
         }
         if (!duty.on()) {
-            return AgentTexts.say(DutyTexts.PAUSED);
+            return AgentTexts.say(duty.held() ? DutyTexts.HELD : DutyTexts.PAUSED);
         }
         return duty.ago() < 0L ? AgentTexts.say(DutyTexts.NOT_YET) : duty.ago() == 0L
                 ? AgentTexts.say(DutyTexts.JUST_NOW) : AgentTexts.say(DutyTexts.AGO, duty.ago());
     }
 
     private static String trouble(final DutyShelf.Seen duty) {
-        return Arrays.stream(Failure.Kind.values()).filter(each -> each.name().equals(duty.trouble())).findFirst()
-                .map(kind -> AgentTexts.why(kind, duty.model())).orElse("");
+        return AgentTexts.trouble(duty.trouble(), duty.model());
     }
 }

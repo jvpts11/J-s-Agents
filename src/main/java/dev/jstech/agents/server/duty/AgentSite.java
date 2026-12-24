@@ -9,6 +9,8 @@ package dev.jstech.agents.server.duty;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import dev.jstech.agents.duty.Duty;
+import dev.jstech.agents.duty.Hears;
 import dev.jstech.agents.server.AgentsServer;
 import dev.jstech.computers.api.machine.IComputer;
 import dev.jstech.computers.api.web.IProgramSite;
@@ -41,10 +43,15 @@ public final class AgentSite implements IProgramSite {
     private static WebAnswer answer(final DutyDesk desk, final IComputer computer, final WebQuestion question) {
         final String path = question.path();
         if (path.startsWith(Mail.LETTERS) && "POST".equals(question.method())) {
-            return Letter.read(question.body()).map(letter -> desk.receive(computer,
-                    path.substring(Mail.LETTERS.length()), letter).map(why -> error(NOT_SO, why))
-                    .orElseGet(() -> said(TAKEN, "id", letter.id().toString())))
-                    .orElseGet(() -> error(BAD, "That is no letter."));
+            final String name = path.substring(Mail.LETTERS.length());
+            final Optional<Letter.Body> body = Duty.NAME.matcher(name).matches() ? Letter.read(question.body())
+                    : Optional.empty();
+            if (body.isEmpty()) {
+                return error(BAD, "That is no letter.");
+            }
+            final Letter letter = desk.vouched(computer, name, body.get());
+            return desk.receive(computer, name, letter).map(why -> error(NOT_SO, why))
+                    .orElseGet(() -> said(TAKEN, "id", letter.id().toString()));
         }
         if (path.startsWith(Mail.ANSWERS)) {
             final Optional<LetterBox.Answer> answer = Mail.id(path).flatMap(desk::answer);
@@ -64,7 +71,7 @@ public final class AgentSite implements IProgramSite {
             final JsonObject one = new JsonObject();
             one.addProperty("name", each.duty().name());
             one.addProperty("model", each.duty().runsOn().shown());
-            one.addProperty("letters", each.duty().letters());
+            one.addProperty("letters", each.duty().hears() != Hears.NOBODY);
             out.add(one);
         });
         return WebAnswer.json(out.toString());

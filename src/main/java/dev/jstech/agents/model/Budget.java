@@ -39,6 +39,11 @@ public record Budget(Effort effort, int steps, int answer, int reads, int helper
         return new Budget(effort, Math.max(1, steps / HELPER), answer, reads, 0, 0);
     }
 
+    /** The same with nobody to look over what was changed. */
+    public Budget unseen() {
+        return new Budget(effort, steps, answer, reads, helpers, 0);
+    }
+
     private static int steps(final int moderately, final Effort effort) {
         return switch (effort) {
             case LOW -> moderately / 2;

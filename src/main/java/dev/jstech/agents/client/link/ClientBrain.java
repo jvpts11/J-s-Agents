@@ -47,17 +47,23 @@ public final class ClientBrain implements IBrain {
         return answering::stop;
     }
 
-    /** What stands in the way of an answer by that model there, or empty when nothing does. */
+    /**
+     * What stands in the way of an answer by that model there, or empty when nothing does. A provider of the player's
+     * that is only half set is said to be so, and never passed over for the server's: they meant their words for it.
+     */
     public static Optional<Failure.Kind> trouble(final ComputerLink link, final AgentModel model) {
         final Optional<Standing.Served> served = link.serving(model);
         if (served.isEmpty()) {
             return Optional.of(Failure.Kind.NOT_SERVED);
         }
-        final boolean mine = Links.book().of(model).ready();
-        // The server's provider is somewhere outside the game as much as the player's own is.
-        if (!Links.book().accepted()) {
-            return Optional.of(Failure.Kind.NOT_ACCEPTED);
+        final Provider mine = Links.book().of(model);
+        if (!mine.ready() && !mine.url().isEmpty()) {
+            return Optional.of(Failure.Kind.HALF_SET);
         }
-        return mine || served.get().keyed() ? Optional.empty() : Optional.of(Failure.Kind.NO_PROVIDER);
+        final Optional<Recipient> to = Recipient.of(link, model);
+        if (to.isEmpty()) {
+            return Optional.of(Failure.Kind.NO_PROVIDER);
+        }
+        return to.get().told() ? Optional.empty() : Optional.of(Failure.Kind.NOT_ACCEPTED);
     }
 }

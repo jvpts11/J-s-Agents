@@ -67,10 +67,17 @@ final class TerminalTexts {
             "/share  shows it the screen, or stops");
     static final TextKey NO_FILE = TextKey.of("jsagents.terminal.no_file", "There is no file %s here.");
 
+    static final TextKey LEFT_OUT = TextKey.of("jsagents.terminal.left_out",
+            "%s letters of what you pasted did not fit. @file hands over a whole file.");
+    static final TextKey MADE = TextKey.of("jsagents.terminal.made", "Made %s (a Paint file, %s x %s).");
+    static final TextKey AGAIN_TO_LEAVE = TextKey.of("jsagents.terminal.again_to_leave", "Ctrl+C once more leaves.");
+
     static final TextKey TOME_USAGE = TextKey.of("jsagents.tome.usage",
             "Say what you want done: tome \"say how long an order will take\". Before it, --effort high"
                     + " has it try harder.");
     static final TextKey TOME_THINKING = TextKey.of("jsagents.tome.thinking", "thinking...");
+    static final TextKey TOME_AGREE = TextKey.of("jsagents.tome.agree", "You did not type this here. Enter asks it, "
+            + "Escape leaves.");
     static final TextKey TOME_READ = TextKey.of("jsagents.tome.read", "read %s");
     static final TextKey TOME_LISTED = TextKey.of("jsagents.tome.listed", "looked in %s");
     static final TextKey TOME_SEARCHED = TextKey.of("jsagents.tome.searched", "searched for %s");
@@ -80,11 +87,9 @@ final class TerminalTexts {
     static final TextKey TOME_DELETE = TextKey.of("jsagents.tome.delete", "Delete %s?");
     static final TextKey TOME_YES = TextKey.of("jsagents.tome.yes", "yes");
     static final TextKey TOME_NO = TextKey.of("jsagents.tome.no", "no");
-    static final TextKey TOME_ALWAYS = TextKey.of("jsagents.tome.always", "always");
     static final TextKey TOME_APPLIED = TextKey.of("jsagents.tome.applied", "applied");
     static final TextKey TOME_FILE = TextKey.of("jsagents.tome.file", "1 file");
     static final TextKey TOME_NOT_APPLIED = TextKey.of("jsagents.tome.not_applied", "not applied");
-    static final TextKey TOME_MADE = TextKey.of("jsagents.tome.made", "Made %s (a Paint file, %s x %s).");
 
     private TerminalTexts() {
     }

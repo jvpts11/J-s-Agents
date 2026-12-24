@@ -39,6 +39,8 @@ final class AutopilotHand implements IAutopilotAnswerer {
     private AgentModel answering = AgentModels.ALL.getFirst();
 
     private static final int MOST = 1_024;
+    /* What the player's file says for Autopilot to stay inside the game. */
+    private static final String OFF = "off";
 
     @Override
     public Component name() {
@@ -48,7 +50,7 @@ final class AutopilotHand implements IAutopilotAnswerer {
 
     @Override
     public boolean ready(final IHostAddress computer) {
-        if (!Links.book().accepted()) {
+        if (Links.book().autopilot().equalsIgnoreCase(OFF)) {
             return false;
         }
         // Asked for as long as the pane is up: what it needs to know of the computer is kept fresh meanwhile.

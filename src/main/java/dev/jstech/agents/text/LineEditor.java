@@ -46,12 +46,13 @@ public final class LineEditor {
         return out;
     }
 
-    /** Writes at the caret as much of that as there is room for. */
-    public void write(final String some) {
+    /** Writes at the caret as much of that as there is room for; how many letters there was none for. */
+    public int write(final String some) {
         final String even = some.replace("\r\n", "\n").replace('\r', '\n').replace("\t", "    ");
         final String fits = even.substring(0, Math.min(even.length(), most - words.length()));
         words.insert(caret, fits);
         caret += fits.length();
+        return even.length() - fits.length();
     }
 
     /** Takes out the letter before the caret, or the whole word. */

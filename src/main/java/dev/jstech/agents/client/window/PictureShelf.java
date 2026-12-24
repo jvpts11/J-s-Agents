@@ -25,12 +25,15 @@ import dev.jstech.computers.api.machine.PaintPicture;
 import dev.jstech.core.api.client.PixelSurface;
 import dev.jstech.core.text.TextKey;
 import java.io.IOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -47,10 +50,18 @@ final class PictureShelf {
     private final Map<Object, Shown> shown = new IdentityHashMap<>();
     private final List<Runnable> closing = new ArrayList<>();
     private final List<Saved> library = new ArrayList<>();
+    /* Where each picture made was saved: from then on that file is the player's, and is not written again. */
+    private final Map<Entry.Drew, String> kept = new IdentityHashMap<>();
     private boolean listed;
+    /* The names of those not read yet, the next first. */
+    private final Deque<String> unread = new ArrayDeque<>();
+    /* How many are on their way from the computer now. */
+    private int coming;
 
     private static final String FOLDER = "/GFT";
-    private static final int MOST_LISTED = 24;
+    /* How many are read at a time: the next ones as the page comes to them. */
+    private static final int AT_ONCE = 24;
+    private static final int MOST_NAMES = 50;
 
     private static int names;
 
@@ -104,11 +115,11 @@ final class PictureShelf {
 
     /** What the player does with one: keep it, hang it, or open it in Paint. */
     List<Doing> doings(final Entry.Drew drew) {
-        return List.of(new Doing(AgentTexts.SAVE_PICTURE, Icon.SAVE, () -> save(drew, () -> say(AgentTexts.SAVED,
-                        file(drew)))),
-                new Doing(AgentTexts.WALLPAPER, Icon.FRAME, () -> save(drew, () -> hang(path(drew)))),
-                new Doing(AgentTexts.SAVE_PAINT, Icon.BRUSH, () -> save(drew, () -> Desktops.openFile(link.host(),
-                        path(drew)))));
+        return List.of(new Doing(AgentTexts.SAVE_PICTURE, Icon.SAVE, () -> save(drew, 1, path ->
+                        say(AgentTexts.SAVED, name(path)))),
+                new Doing(AgentTexts.WALLPAPER, Icon.FRAME, () -> save(drew, 1, this::hang)),
+                new Doing(AgentTexts.SAVE_PAINT, Icon.BRUSH, () -> save(drew, 1, path ->
+                        Desktops.openFile(link.host(), path))));
     }
 
     /** Hangs one saved before as the wallpaper. */
@@ -122,18 +133,38 @@ final class PictureShelf {
             listed = true;
             link.work(DoWork.Kind.LIST, folder(), "", null, done -> {
                 if (done.ok()) {
-                    done.text().lines().filter(name -> name.endsWith("." + PaintPicture.EXTENSION)).limit(MOST_LISTED)
-                            .forEach(name -> load(folder() + "/" + name));
+                    done.text().lines().filter(name -> name.endsWith("." + PaintPicture.EXTENSION))
+                            .forEach(unread::add);
+                    more();
+                } else if (ComputerLink.unanswered(done)) {
+                    // Nobody said there are none: it is asked again the next time it is looked at.
+                    listed = false;
                 }
             });
         }
         return List.copyOf(library);
     }
 
+    /** How many there are, the ones not read yet with them. */
+    int held() {
+        return library.size() + unread.size();
+    }
+
+    /** Reads the next of them, as the page comes to the last that was read. */
+    void more() {
+        if (coming > 0) {
+            return;
+        }
+        for (int i = 0; i < AT_ONCE && !unread.isEmpty(); i++) {
+            load(folder() + "/" + unread.poll());
+        }
+    }
+
     /** Reads the library again the next time it is shown. */
     void again() {
         listed = false;
         library.clear();
+        unread.clear();
     }
 
     void close() {
@@ -141,10 +172,13 @@ final class PictureShelf {
         closing.clear();
         shown.clear();
         library.clear();
+        kept.clear();
     }
 
     private void load(final String path) {
+        coming++;
         link.work(DoWork.Kind.READ, path, "", null, done -> {
+            coming--;
             if (done.ok()) {
                 PaintPicture.read(done.text()).ifPresent(picture -> library.add(new Saved(path,
                         painted(picture.width(), picture.height(), picture.argb()))));
@@ -152,21 +186,35 @@ final class PictureShelf {
         });
     }
 
-    private void save(final Entry.Drew drew, final Runnable then) {
-        link.work(DoWork.Kind.KEEP, path(drew), Pictures.file(drew.drawing()), null, done -> {
+    /* Saved once, under a name nothing there has; what the player made of it since is theirs. */
+    private void save(final Entry.Drew drew, final int tried, final Consumer<String> then) {
+        final String had = kept.get(drew);
+        if (had != null) {
+            then.accept(had);
+            return;
+        }
+        final String path = folder() + "/" + file(drew, tried);
+        link.work(DoWork.Kind.WRITE, path, Pictures.file(drew.drawing()), null, done -> {
             if (done.ok()) {
+                kept.put(drew, path);
                 Desktops.filesChanged();
                 again();
-                then.run();
+                then.accept(path);
+            } else if (done.text().equals(DoWork.CHANGED) && tried < MOST_NAMES) {
+                save(drew, tried + 1, then);
             } else {
-                say(AgentTexts.NOT_SAVED, file(drew));
+                say(AgentTexts.NOT_SAVED, name(path));
             }
         });
     }
 
     private void hang(final String path) {
         link.work(DoWork.Kind.WALLPAPER, path, "", null, done -> say(done.ok() ? AgentTexts.HUNG
-                : AgentTexts.NOT_SAVED, path.substring(path.lastIndexOf('/') + 1)));
+                : AgentTexts.NOT_SAVED, name(path)));
+    }
+
+    private static String name(final String path) {
+        return path.substring(path.lastIndexOf('/') + 1);
     }
 
     private void say(final TextKey what, final String file) {
@@ -178,16 +226,12 @@ final class PictureShelf {
         return link.standing().map(Standing::pictures).orElse("") + FOLDER;
     }
 
-    private String path(final Entry.Drew drew) {
-        return folder() + "/" + file(drew);
-    }
-
-    /* A name a disk takes, whatever the model called it. */
-    private static String file(final Entry.Drew drew) {
+    /* A name a disk takes, whatever the model called it, with a number after it from the second one on. */
+    private static String file(final Entry.Drew drew, final int tried) {
         final String plain = drew.name().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-")
                 .replaceAll("^-+|-+$", "");
         final String name = plain.isEmpty() ? "picture" : plain.substring(0, Math.min(32, plain.length()));
-        return name + "." + PaintPicture.EXTENSION;
+        return name + (tried == 1 ? "" : "-" + tried) + "." + PaintPicture.EXTENSION;
     }
 
     private Shown painted(final int width, final int height, final int[] argb) {

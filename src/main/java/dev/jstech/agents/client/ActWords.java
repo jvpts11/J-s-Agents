@@ -8,13 +8,15 @@
 package dev.jstech.agents.client;
 
 import dev.jstech.agents.act.Act;
-import dev.jstech.agents.act.CommandWords;
 import dev.jstech.agents.act.Permissions;
+import dev.jstech.agents.client.link.AgentSession;
+import dev.jstech.agents.client.link.Recipient;
 import dev.jstech.agents.run.Entry;
 import dev.jstech.agents.run.Telling;
 import dev.jstech.agents.run.Wanted;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 /** An agent's acts in the player's words: what it did, and what it wants to do. */
 public final class ActWords {
@@ -67,11 +69,10 @@ public final class ActWords {
         if (did.state() != Entry.Did.State.DONE) {
             return "";
         }
-        final long lines = did.outcome().lines().filter(line -> !line.isBlank()).count();
         return switch (did.act()) {
-            case Act.ReadFile ignored -> AgentTexts.say(AgentTexts.LINES, did.outcome().lines().count());
-            case Act.ListFiles ignored -> AgentTexts.say(AgentTexts.INSIDE, lines);
-            case Act.SearchFiles ignored -> AgentTexts.say(AgentTexts.FOUND, lines);
+            case Act.ReadFile ignored -> AgentTexts.say(AgentTexts.LINES, did.lines());
+            case Act.ListFiles ignored -> AgentTexts.say(AgentTexts.INSIDE, did.filled());
+            case Act.SearchFiles ignored -> AgentTexts.say(AgentTexts.FOUND, did.filled());
             default -> "";
         };
     }
@@ -85,6 +86,7 @@ public final class ActWords {
             case Act.DeleteFile ignored -> AgentTexts.say(AgentTexts.WANTS_DELETE, who);
             case Act.MakeFolder ignored -> AgentTexts.say(AgentTexts.WANTS_FOLDER, who);
             case Act.SeeScreen ignored -> AgentTexts.say(AgentTexts.WANTS_SCREEN, who);
+            case Act.MakePicture ignored -> AgentTexts.say(AgentTexts.WANTS_PAINT, who);
             case Act.AskAgent ignored -> AgentTexts.say(AgentTexts.WANTS_WRITE_TO, who);
             case Act.Deploy ignored -> AgentTexts.say(AgentTexts.WANTS_DEPLOY, who);
             case Act.Retire ignored -> AgentTexts.say(AgentTexts.WANTS_RETIRE, who);
@@ -97,20 +99,37 @@ public final class ActWords {
         if (!Permissions.canBeForGood(wanted.act())) {
             return Optional.empty();
         }
+        final String leave = Permissions.leave(wanted.act());
         return switch (wanted.act()) {
-            case Act.RunCommand run -> {
-                final String words = CommandWords.of(run.command()).stream()
-                        .filter(word -> !word.equals(CommandWords.HIDDEN)).collect(Collectors.joining(", "));
-                // A line that hides another command is asked about every time, whatever was said before.
-                yield CommandWords.of(run.command()).contains(CommandWords.HIDDEN) || words.isEmpty()
-                        ? Optional.empty() : Optional.of(AgentTexts.say(AgentTexts.YES_RUN, words));
-            }
+            case Act.RunCommand ignored -> leave.isEmpty() ? Optional.empty()
+                    : Optional.of(AgentTexts.say(AgentTexts.YES_RUN, leave));
             case Act.WriteFile ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_EDITS));
             case Act.EditFile ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_EDITS));
             case Act.MakeFolder ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_EDITS));
             case Act.SeeScreen ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_SCREEN));
-            case Act.AskAgent ask -> Optional.of(AgentTexts.say(AgentTexts.YES_WRITE_TO, ask.to()));
-            default -> Optional.of(AgentTexts.say(AgentTexts.YES_READ));
+            case Act.MakePicture ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_SCREEN));
+            case Act.AskAgent ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_WRITE_TO, leave));
+            // The folder is named: the one a search looks in may be the whole disk.
+            default -> Optional.of(AgentTexts.say(AgentTexts.YES_READ, leave));
         };
+    }
+
+    /**
+     * What there is to know besides, before saying yes: where what an agent is told or shown goes when that is somebody
+     * else than answers this one, and what others wrote that it read since the player last spoke.
+     */
+    public static List<String> besides(final Wanted wanted, final AgentSession session) {
+        final List<String> out = new ArrayList<>();
+        if (wanted.act() instanceof Act.AskAgent ask) {
+            session.goesTo(ask.to()).ifPresent(to -> out.add(to.server() ? AgentTexts.say(AgentTexts.GOES_TO_SERVER)
+                    : AgentTexts.say(AgentTexts.GOES_TO, to.shown())));
+        } else if (wanted.act() instanceof Act.SeeScreen || wanted.act() instanceof Act.MakePicture) {
+            Recipient.of(session.link(), session.model()).ifPresent(to -> out.add(to.server()
+                    ? AgentTexts.say(AgentTexts.GOES_TO_SERVER) : AgentTexts.say(AgentTexts.GOES_TO, to.shown())));
+        }
+        if (!wanted.after().isEmpty()) {
+            out.add(AgentTexts.say(AgentTexts.READ_SINCE, String.join(", ", wanted.after())));
+        }
+        return out;
     }
 }

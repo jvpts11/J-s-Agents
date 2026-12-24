@@ -9,26 +9,20 @@ package dev.jstech.agents.client.terminal;
 
 import dev.jstech.agents.act.Act;
 import dev.jstech.agents.act.Diff;
-import dev.jstech.agents.act.Permissions;
 import dev.jstech.agents.client.ActWords;
 import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.client.DutyTexts;
 import dev.jstech.agents.client.link.AgentSession;
-import dev.jstech.agents.client.link.Links;
-import dev.jstech.agents.client.link.Pictures;
 import dev.jstech.agents.client.window.FirstRunScreen;
 import dev.jstech.agents.model.Brand;
-import dev.jstech.agents.net.DoWork;
-import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.run.AgentRun;
 import dev.jstech.agents.run.Entry;
 import dev.jstech.agents.run.Telling;
 import dev.jstech.agents.run.Wanted;
 import dev.jstech.agents.text.Marked;
-import dev.jstech.computers.api.client.Desktops;
+import dev.jstech.agents.text.Wrap;
 import dev.jstech.computers.api.client.ITerminal;
 import dev.jstech.computers.api.client.TerminalProgram;
-import dev.jstech.computers.api.machine.PaintPicture;
 import dev.jstech.computers.program.cli.CliLine;
 import dev.jstech.computers.program.cli.CliSpan;
 import dev.jstech.computers.program.cli.CliStyle;
@@ -51,27 +45,31 @@ public final class TomeTerminal extends TerminalProgram {
     private AgentSession session;
     private String folder = "";
     private String request = "";
+    /* Whether the request is the player's own: typed by them, or agreed to with Enter when it was not. */
+    private boolean agreed;
     private boolean asked;
     private boolean over;
     private boolean left;
     private String answered = "";
-    private final List<String> saved = new ArrayList<>();
+    private KeptPictures pictures;
     private int up;
+    /* The line what is asked about begins on, the change over the question with it; NONE while nothing is asked. */
+    private int asks = NONE;
 
+    private static final int NONE = -1;
     private static final int MOST_PRINTED = 12;
-    private static final int MOST_DIFF = 60;
     private static final int BLINK = 500;
 
     @Override
     public void opened(final ITerminal terminal) {
-        final Opening told = Opening.of(terminal.argument());
+        final Opening told = Opening.of(terminal);
         folder = told.folder();
         request = told.request();
+        agreed = told.typed();
         session = new AgentSession(terminal.computer(), Brand.GFT, true, folder);
+        pictures = new KeptPictures(session);
         told.effort().ifPresent(session::effort);
-        if (!Links.book().accepted()) {
-            Minecraft.getInstance().execute(() -> FirstRunScreen.open(Brand.GFT, session.link()));
-        }
+        FirstRunScreen.before(Brand.GFT, session);
     }
 
     @Override
@@ -82,11 +80,14 @@ public final class TomeTerminal extends TerminalProgram {
         final Scroll scroll = new Scroll(columns - 2 * TerminalLook.MARGIN);
         scroll.line(run(shown(folder) + (unix() ? "$ " : "> ") + Brand.GFT.command(), inks.words()),
                 run(request.isEmpty() ? "" : " \"" + request.replace("\n", " ") + "\"", inks.script()));
+        asks = NONE;
         body(scroll, inks, false);
         question(scroll, inks);
         final int all = scroll.lines().size();
         up = Math.clamp(up, 0, Math.max(0, all - rows));
-        scroll.on(screen, Math.max(0, all - rows - up), rows, 0);
+        final int from = Math.max(0, all - rows - up);
+        scroll.on(screen, from, rows, 0);
+        session.run().wanted().ifPresent(wanted -> CodeView.asked(screen, inks, wanted, from - asks, columns));
         go(terminal, columns, inks);
         return screen;
     }
@@ -94,9 +95,13 @@ public final class TomeTerminal extends TerminalProgram {
     @Override
     public boolean keyPressed(final ITerminal terminal, final int key, final int modifiers) {
         if (key == GLFW.GLFW_KEY_ESCAPE || Keys.control(key, modifiers, GLFW.GLFW_KEY_C)) {
-            session.run().stop();
+            session.stop();
             over = true;
             asked = true;
+        } else if (key == GLFW.GLFW_KEY_PAGE_UP || key == GLFW.GLFW_KEY_PAGE_DOWN) {
+            up += (key == GLFW.GLFW_KEY_PAGE_UP ? 1 : -1) * Math.max(1, terminal.rows() - 1);
+        } else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+            agreed = true;
         }
         return true;
     }
@@ -104,11 +109,19 @@ public final class TomeTerminal extends TerminalProgram {
     @Override
     public boolean charTyped(final ITerminal terminal, final char typed) {
         session.run().wanted().ifPresent(wanted -> {
-            final boolean good = Permissions.canBeForGood(wanted.act());
+            // What is typed as a question comes up was meant for something else, whatever letters are in it.
+            if (!wanted.ready(Util.getNanos())) {
+                wanted.stirred(Util.getNanos());
+                return;
+            }
             switch (Character.toLowerCase(typed)) {
                 case 'y' -> answer(wanted, Wanted.Reply.YES);
                 case 'n' -> answer(wanted, Wanted.Reply.NO);
-                case 'a' -> answer(wanted, good ? Wanted.Reply.FOR_GOOD : Wanted.Reply.YES);
+                case 'a' -> {
+                    if (ActWords.forGood(wanted).isPresent()) {
+                        answer(wanted, Wanted.Reply.FOR_GOOD);
+                    }
+                }
                 default -> {
                     // It waits for one of the three.
                 }
@@ -135,7 +148,7 @@ public final class TomeTerminal extends TerminalProgram {
 
     private void answer(final Wanted wanted, final Wanted.Reply reply) {
         answered = reply == Wanted.Reply.YES ? "y" : reply == Wanted.Reply.NO ? "n" : "a";
-        wanted.answer(reply, "");
+        wanted.answer(reply, "", Util.getNanos());
     }
 
     /* Asks once the computer has said how it stands, and gives the prompt back once the answer is over. */
@@ -144,12 +157,12 @@ public final class TomeTerminal extends TerminalProgram {
             leave(terminal, List.of(new CliLine(AgentTexts.say(TerminalTexts.TOME_USAGE), CliStyle.PLAIN)));
             return;
         }
-        if (!asked && session.link().standing().isPresent()) {
+        if (!asked && agreed && session.link().standing().isPresent() && !FirstRunScreen.stands()) {
             asked = true;
             session.ask(request, List.of());
         }
-        final boolean kept = keepPictures();
-        if (asked && !session.run().busy() && kept && !session.entries().isEmpty() && !over) {
+        final boolean kept = pictures.keep();
+        if (asked && !session.busy() && kept && !session.entries().isEmpty() && !over) {
             over = true;
             return;
         }
@@ -167,23 +180,6 @@ public final class TomeTerminal extends TerminalProgram {
             left = true;
             Minecraft.getInstance().execute(() -> terminal.close(lines));
         }
-    }
-
-    /* What a picture made is kept as, at once, since a terminal shows none; whether every one is kept. */
-    private boolean keepPictures() {
-        int at = 0;
-        for (final Entry entry : session.entries()) {
-            if (entry instanceof Entry.Drew drew && at++ == saved.size()) {
-                final String name = drew.name().toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-");
-                final String path = session.link().standing().map(Standing::pictures).orElse(folder) + "/"
-                        + (name.isBlank() ? "picture" : name) + "." + PaintPicture.EXTENSION;
-                saved.add(path);
-                session.link().work(DoWork.Kind.KEEP, path, Pictures.file(drew.drawing()), null,
-                        done -> Desktops.filesChanged());
-                return false;
-            }
-        }
-        return true;
     }
 
     /* What it has done so far; what is left on the terminal behind it is only what it changed and what it said. */
@@ -206,10 +202,11 @@ public final class TomeTerminal extends TerminalProgram {
                     }
                 }
                 case Entry.Drew drew -> {
-                    final String path = picture < saved.size() ? saved.get(picture) : drew.name();
-                    picture++;
-                    scroll.words("", inks.accent(), AgentTexts.say(TerminalTexts.TOME_MADE, shown(path),
-                            drew.drawing().width(), drew.drawing().height()), inks.accent());
+                    final String why = pictures.why(picture);
+                    final String path = pictures.path(picture++);
+                    scroll.words("", inks.accent(), why.isEmpty() ? AgentTexts.say(TerminalTexts.MADE, shown(path),
+                            drew.drawing().width(), drew.drawing().height()) : AgentTexts.say(AgentTexts.NOT_SAVED)
+                            + ": " + why, why.isEmpty() ? inks.accent() : inks.bad());
                 }
                 case Entry.Failed failed -> {
                     final Scroll in = new Scroll(scroll.columns() - Scroll.FRAME);
@@ -230,7 +227,8 @@ public final class TomeTerminal extends TerminalProgram {
         }
         final AgentRun run = session.run();
         if (!over && run.wanted().isEmpty() && run.state() != AgentRun.State.WRITING) {
-            scroll.line(run(run.state() == AgentRun.State.QUEUED ? AgentTexts.say(AgentTexts.QUEUED, run.before())
+            scroll.line(run(!agreed ? AgentTexts.say(TerminalTexts.TOME_AGREE) : run.state() == AgentRun.State.QUEUED
+                    ? AgentTexts.say(AgentTexts.QUEUED, run.before())
                     : AgentTexts.say(TerminalTexts.TOME_THINKING), inks.dim()));
         }
     }
@@ -244,17 +242,21 @@ public final class TomeTerminal extends TerminalProgram {
         for (final Marked part : Marked.of(words)) {
             switch (part) {
                 case Marked.Paragraph paragraph -> scroll.words("", inks.words(), paragraph.text(), inks.words());
-                case Marked.Code code -> code.lines().forEach(each -> {
-                    final List<Scroll.Run> runs = new ArrayList<>(List.of(run("  ", inks.dim())));
-                    runs.addAll(Painted.of(each, inks.words(), inks));
-                    scroll.line(runs.toArray(Scroll.Run[]::new));
-                });
+                case Marked.Code code -> code.lines().stream().flatMap(each -> Wrap.lines(each, scroll.columns() - 2,
+                        String::length).stream()).forEach(each -> {
+                            final List<Scroll.Run> runs = new ArrayList<>(List.of(run("  ", inks.dim())));
+                            runs.addAll(Painted.of(each, inks.words(), inks));
+                            scroll.line(runs.toArray(Scroll.Run[]::new));
+                        });
             }
         }
         scroll.blank();
     }
 
     private void did(final Scroll scroll, final TerminalLook.Inks inks, final Entry.Did did) {
+        if (did.state() == Entry.Did.State.WAITING && asks == NONE) {
+            asks = scroll.lines().size();
+        }
         final String what = shown(Telling.brief(did.act(), folder));
         switch (did.act()) {
             case Act.ReadFile ignored -> look(scroll, inks, did, TerminalTexts.TOME_READ, what);
@@ -266,9 +268,7 @@ public final class TomeTerminal extends TerminalProgram {
             case Act.RunCommand command -> {
                 scroll.gap().words(" > ", inks.accent(), command.command(), inks.words(), inks.row());
                 if (did.state() != Entry.Did.State.WAITING) {
-                    final List<String> printed = did.outcome().lines().toList();
-                    printed.subList(Math.max(0, printed.size() - MOST_PRINTED), printed.size())
-                            .forEach(each -> scroll.words("   ", inks.dim(), each, inks.accent()));
+                    did.last(MOST_PRINTED).forEach(each -> scroll.words("   ", inks.dim(), each, inks.accent()));
                 }
             }
             default -> changed(scroll, inks, did, what);
@@ -295,11 +295,12 @@ public final class TomeTerminal extends TerminalProgram {
         final Optional<Diff> diff = did.diff();
         if (diff.isPresent()) {
             final Scroll in = new Scroll(scroll.columns() - Scroll.FRAME);
-            Changes.write(in, diff.get(), MOST_DIFF, inks);
+            in.words("", inks.dim(), what, inks.words());
+            Changes.write(in, diff.get(), inks);
             scroll.gap().framed(in, column -> inks.edge(), run(what, inks.words()), run(Changes.told(diff.get()),
                     inks.good()));
         } else {
-            scroll.gap().line(run(" " + what, inks.words()));
+            scroll.gap().words(" ", inks.words(), what, inks.words());
         }
         if (did.state() == Entry.Did.State.DONE) {
             scroll.gap().line(new Scroll.Run(" \u221A " + AgentTexts.say(TerminalTexts.TOME_APPLIED) + " ",
@@ -315,6 +316,7 @@ public final class TomeTerminal extends TerminalProgram {
     private void question(final Scroll scroll, final TerminalLook.Inks inks) {
         session.run().wanted().ifPresent(wanted -> {
             scroll.gap();
+            asks = asks == NONE ? scroll.lines().size() : asks;
             final boolean changes = wanted.act() instanceof Act.WriteFile || wanted.act() instanceof Act.EditFile;
             final String about = shown(Telling.brief(wanted.act(), folder));
             final String words = switch (wanted.act()) {
@@ -327,28 +329,29 @@ public final class TomeTerminal extends TerminalProgram {
                 scroll.words(" ", inks.dim(), ActWords.asks(wanted.act(), Brand.GFT.terminal()) + " " + about,
                         inks.words());
                 if (wanted.act() instanceof Act.Deploy deploy) {
-                    Duties.write(scroll, deploy.duty(), session.model().shown() + ", "
-                            + DutyTexts.effort(session.effort()), inks);
+                    Duties.write(scroll, deploy.duty(), session, inks);
                 } else if (wanted.act() instanceof Act.AskAgent ask) {
                     scroll.words(" ", inks.dim(), ask.words(), inks.script());
                 }
             }
-            final List<Scroll.Run> runs = new ArrayList<>(List.of(run(" " + words + "  ", inks.words())));
-            key(runs, inks, "y", TerminalTexts.TOME_YES);
-            key(runs, inks, "n", TerminalTexts.TOME_NO);
-            if (Permissions.canBeForGood(wanted.act())) {
-                key(runs, inks, "a", TerminalTexts.TOME_ALWAYS);
-            }
-            scroll.line(runs.toArray(Scroll.Run[]::new)).blank();
+            ActWords.besides(wanted, session).forEach(each -> scroll.words(" ", inks.dim(), each, inks.accent()));
+            scroll.words(" ", inks.words(), words, inks.words());
+            final List<Scroll.Run> runs = new ArrayList<>(List.of(run(" ", inks.words())));
+            key(runs, inks, "y", AgentTexts.say(TerminalTexts.TOME_YES));
+            key(runs, inks, "n", AgentTexts.say(TerminalTexts.TOME_NO));
+            scroll.line(runs.toArray(Scroll.Run[]::new));
+            // What it would let from then on is written out, in lines of its own where there is much of it.
+            ActWords.forGood(wanted).ifPresent(good -> scroll.words(" a ", inks.accent(), good, inks.dim()));
+            scroll.blank();
             scroll.line(run(" > ", inks.accent()), run(Util.getMillis() / BLINK % 2 == 0 ? "\u2588" : " ",
                     inks.words()));
         });
     }
 
     private static void key(final List<Scroll.Run> runs, final TerminalLook.Inks inks, final String letter,
-                            final TextKey says) {
+                            final String says) {
         runs.add(new Scroll.Run(" " + letter + " ", inks.ground(), inks.words()));
-        runs.add(run(" " + AgentTexts.say(says) + "   ", inks.dim()));
+        runs.add(run(" " + says + "   ", inks.dim()));
     }
 
     /** The letter answered last, for a test. */

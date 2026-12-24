@@ -7,7 +7,7 @@
         {
           "type": "minecraft:item",
           "name": "jsc:disk_nvme_4t",
-          "weight": 6,
+          "weight": 4,
           "functions": [
             {
               "function": "jsc:pretrained_model",
@@ -29,7 +29,7 @@
         {
           "type": "minecraft:item",
           "name": "jsc:disk_nvme_16t",
-          "weight": 1,
+          "weight": 2,
           "functions": [
             {
               "function": "jsc:pretrained_model",
@@ -40,7 +40,7 @@
         {
           "type": "minecraft:item",
           "name": "jsc:disk_nvme_16t",
-          "weight": 1,
+          "weight": 2,
           "functions": [
             {
               "function": "jsc:pretrained_model",

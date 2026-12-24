@@ -7,75 +7,236 @@
  */
 package dev.jstech.agents.act;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 /**
- * The commands a line would run, by their first words: one for each part of a line whose parts are joined by pipes and
- * the like. A player who says "don't ask again for ls" has said nothing about the {@code rm} behind it on one line. A
- * statement to the network counts by its verbs, {@code iql query} and {@code iql send}, for the same reason.
+ * The words of a line typed at a prompt that say what it runs, which is what leave is given by: the first word of each
+ * of its commands, and for a statement to the network what the network's own parser says it does ({@link IqlWords}).
+ * Read as the shell reads it, quotes and all, since a line that means one thing here and another there is one nobody
+ * said yes to.
  */
 public final class CommandWords {
 
     /**
-     * What stands among the words of a line whose commands cannot all be told from it, since one is run inside another
-     * or its answer is written over a file: no such line is ever let through by what was allowed before.
+     * What stands among the words of a line whose commands cannot all be told from it: one is run inside another, its
+     * answer is written over a file, or a name on it stands for something else. No such line is ever let through by
+     * what was allowed before.
      */
     public static final String HIDDEN = "$(";
 
+    /* What runs whatever stands after it, now or later, or takes the lines that follow to another shell. */
+    private static final Set<String> CARRIERS = Set.of("start", "run", "runbackground", "at", "schedule", "crontab",
+            "cmd", "command", "megashell", "ssh", "zlogin", "virsh", "hpvmconsole", "harborer", "helmsman", "sh",
+            "bash", "ksh", "csh", "zsh", "fish", "ash", "dash", "exec", "eval", "env", "nohup", "time", "xargs",
+            "watch", "alias", "psql", "sqlplus", "sqlcmd", "mysql", "invoke-expression", "iex", "start-process",
+            "saps");
+    /* What builds and runs programs, which an agent may have written itself. */
+    private static final Set<String> MAKERS = Set.of("sigma", "make", "adk");
+    /* What only shows something. It is asked about like any other; nothing has to be looked over after it. */
+    private static final Set<String> LOOKS = Set.of("iql query", "dir", "ls", "cat", "type", "more", "less", "head",
+            "tail", "help", "man", "pwd", "cd", "tree", "find", "grep", "findstr", "wc", "whoami", "ver", "uname",
+            "ps", "tasklist", "df", "du", "free", "echo");
+    /* What prints what another machine sent, which anybody may have written. */
+    private static final Set<String> REACHES_OUT = Set.of("curl", "wget", "fetch", "lynx", "ssh", "scp", "sftp", "ftp",
+            "telnet", "nc", "invoke-webrequest", "invoke-restmethod", "iwr", "irm");
+    /* What runs the rest of the line as somebody else. */
+    private static final Set<String> AS_ANOTHER = Set.of("sudo", "doas");
+    private static final Set<String> TAKES_A_NAME = Set.of("-u", "-g", "-U", "-C");
+
     private CommandWords() {
+    }
+
+    /** One command of a line: its words as the shell reads them, and the line's own text from its second word on. */
+    private record Part(List<String> words, String rest) {
     }
 
     /** Those words, in the order they stand, in lower case. */
     public static Set<String> of(final String line) {
         final Set<String> out = new LinkedHashSet<>();
-        // In a statement to the network, an arrow before a number compares; nothing is written over there.
-        final boolean statement = IqlWords.COMMANDS.contains(line.strip().split("\\s+", 2)[0].toLowerCase(Locale.ROOT));
-        final String arrows = statement ? IqlWords.COMPARED.matcher(line).replaceAll(" ") : line;
-        if (line.contains("$(") || line.contains("`") || arrows.contains(">")) {
+        if (line.contains("$(") || line.contains("`")) {
             out.add(HIDDEN);
         }
+        split(line, out).forEach(part -> add(out, part, ""));
+        return out;
+    }
+
+    /**
+     * The words that {@code phrase}, which says in short what leave is asked for, stands for: {@code iql query},
+     * {@code iql send 'Base B'}, or a whole line.
+     */
+    public static Set<String> leave(final String phrase) {
+        final List<Part> parts = split(phrase, new LinkedHashSet<>());
+        if (parts.size() == 1 && IqlWords.COMMANDS.contains(command(parts.getFirst()))) {
+            return IqlWords.leave(parts.getFirst().rest());
+        }
+        final Set<String> out = of(phrase);
+        out.remove(HIDDEN);
+        return out;
+    }
+
+    /** Whether leave for that word would be leave for anything at all: it is given to nobody. */
+    public static boolean tooWide(final String word) {
+        final String bare = bare(word);
+        return bare.isEmpty() || AS_ANOTHER.contains(bare) || IqlWords.COMMANDS.contains(bare)
+                || CARRIERS.contains(bare) || opaque(bare);
+    }
+
+    /** Whether that word runs what an agent may have written itself: a program it builds, a script by its name. */
+    public static boolean runsWhatItWrites(final String word) {
+        final String bare = bare(word);
+        return MAKERS.contains(bare) || bare.indexOf('.') >= 0 || bare.indexOf('/') >= 0 || bare.indexOf('\\') >= 0;
+    }
+
+    /** Whether leave for that word may last: not for one that runs what it is given, or what was just written. */
+    public static boolean lasting(final String word) {
+        return !word.equals(HIDDEN) && !tooWide(word) && !runsWhatItWrites(word);
+    }
+
+    /** Whether a line only shows something, and changes nothing. */
+    public static boolean onlyLooks(final String line) {
+        final Set<String> words = of(line);
+        return !words.isEmpty() && words.stream().allMatch(word -> LOOKS.contains(bare(word)));
+    }
+
+    /** Whether a line prints what another machine sent. */
+    public static boolean reachesOut(final String line) {
+        return of(line).stream().anyMatch(word -> REACHES_OUT.contains(bare(word)));
+    }
+
+    /** The command that word is about, without who runs it: {@code rm} of {@code sudo rm}, {@code iql} of a verb. */
+    public static String bare(final String word) {
+        final String[] parts = word.strip().toLowerCase(Locale.ROOT).split("\\s+");
+        final int at = parts.length > 1 && AS_ANOTHER.contains(parts[0]) ? 1 : 0;
+        return parts.length - at > 1 && IqlWords.COMMANDS.contains(parts[at]) ? "iql " + parts[at + 1] : parts[at];
+    }
+
+    /* The commands of a line, cut where the shell or Megashell cuts it, outside quotes; what hides is added. */
+    private static List<Part> split(final String line, final Set<String> hidden) {
+        final List<Part> out = new ArrayList<>();
         final StringBuilder part = new StringBuilder();
         char quote = 0;
-        for (int at = 0; at <= line.length(); at++) {
-            final char c = at < line.length() ? line.charAt(at) : ';';
+        for (int at = 0; at < line.length(); at++) {
+            final char c = line.charAt(at);
             if (quote != 0) {
                 quote = c == quote ? 0 : quote;
                 part.append(c);
             } else if (c == '"' || c == '\'') {
                 quote = c;
                 part.append(c);
-            } else if (c == ';' || c == '|' || c == '&' || c == '\n' || c == '`' || c == '(' || c == ')') {
-                add(out, part.toString());
-                part.setLength(0);
+            } else if (c == ';' || c == '|' || c == '&' || c == '\n' || c == '`'
+                    || (c == '(' || c == ')') && !statement(part)) {
+                end(out, part, hidden);
             } else {
                 part.append(c);
             }
         }
-        // A quote never closed runs to the end of the line, and what is in it is part of the last command.
-        add(out, quote == 0 ? "" : part.toString());
+        end(out, part, hidden);
         return out;
     }
 
-    /** Whether a word stands for every statement there is to the network, those that take and destroy among them. */
-    public static boolean tooWide(final String word) {
-        return IqlWords.COMMANDS.contains(word.strip().toLowerCase(Locale.ROOT));
-    }
-
-    private static void add(final Set<String> to, final String part) {
-        final String[] said = part.strip().split("\\s+", 2);
-        String word = said[0].toLowerCase(Locale.ROOT);
-        if (IqlWords.COMMANDS.contains(word)) {
-            to.addAll(IqlWords.of(said.length < 2 ? "" : said[1]));
+    private static void end(final List<Part> out, final StringBuilder part, final Set<String> hidden) {
+        final Part read = read(part.toString());
+        part.setLength(0);
+        if (read.words().isEmpty()) {
             return;
         }
-        // sudo runs what comes after it, which is what the player is asked about.
-        if (word.equals("sudo") || word.equals("doas")) {
-            word = word + " " + part.strip().replaceFirst("\\S+\\s*", "").split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
+        // A statement compares with an arrow, which its own parser reads; anywhere else it writes over a file.
+        if (!IqlWords.COMMANDS.contains(command(read)) && arrows(read.words().getFirst() + " " + read.rest())) {
+            hidden.add(HIDDEN);
         }
-        if (!word.isBlank()) {
-            to.add(word.strip());
+        out.add(read);
+    }
+
+    private static boolean statement(final CharSequence part) {
+        final Part read = read(part.toString());
+        return !read.words().isEmpty() && IqlWords.COMMANDS.contains(command(read));
+    }
+
+    /* The words with their quotes taken off wherever they stand in them, as the shell does. */
+    private static Part read(final String text) {
+        final List<String> words = new ArrayList<>();
+        final StringBuilder word = new StringBuilder();
+        char quote = 0;
+        boolean in = false;
+        int rest = text.length();
+        for (int at = 0; at <= text.length(); at++) {
+            final char c = at < text.length() ? text.charAt(at) : ' ';
+            if (quote != 0 && at < text.length()) {
+                if (c == quote) {
+                    quote = 0;
+                } else {
+                    word.append(c);
+                }
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+                in = true;
+            } else if (Character.isWhitespace(c)) {
+                if (in) {
+                    words.add(word.toString());
+                    word.setLength(0);
+                    in = false;
+                    rest = words.size() == 1 ? at : rest;
+                }
+            } else {
+                word.append(c);
+                in = true;
+            }
         }
+        return new Part(words, text.substring(rest).strip());
+    }
+
+    private static void add(final Set<String> to, final Part part, final String before) {
+        if (part.words().isEmpty()) {
+            if (!before.isEmpty()) {
+                to.add(before.strip());
+            }
+            return;
+        }
+        final String word = command(part);
+        if (IqlWords.COMMANDS.contains(word)) {
+            IqlWords.of(part.rest()).forEach(each -> to.add(each.equals(HIDDEN) ? HIDDEN : before + each));
+        } else if (AS_ANOTHER.contains(word)) {
+            // It runs what comes after it, which is what the player is asked about.
+            Part after = read(part.rest());
+            while (!after.words().isEmpty() && after.words().getFirst().startsWith("-")) {
+                final boolean named = TAKES_A_NAME.contains(after.words().getFirst());
+                after = read(after.rest());
+                after = named ? read(after.rest()) : after;
+            }
+            add(to, after, word + " ");
+        } else if (!word.isBlank()) {
+            to.add(before + word);
+            if (CARRIERS.contains(word) || opaque(word)) {
+                to.add(HIDDEN);
+            }
+        }
+    }
+
+    private static String command(final Part part) {
+        return part.words().getFirst().toLowerCase(Locale.ROOT);
+    }
+
+    /* Whether a word stands for something this cannot see: a name's value, the files that match, an escaped letter. */
+    private static boolean opaque(final String word) {
+        return word.chars().anyMatch(c -> c == '$' || c == '%' || c == '*' || c == '?' || c == '^' || c > '~');
+    }
+
+    private static boolean arrows(final String text) {
+        char quote = 0;
+        for (int at = 0; at < text.length(); at++) {
+            final char c = text.charAt(at);
+            if (quote != 0) {
+                quote = c == quote ? 0 : quote;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '>') {
+                return true;
+            }
+        }
+        return false;
     }
 }

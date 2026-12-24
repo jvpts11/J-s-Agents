@@ -22,6 +22,9 @@ final class FilePicker {
     private List<String> names = List.of();
     private boolean open;
     private int from;
+    /* What the computer said of the last thing picked, and whether the folder is still being looked in. */
+    private String said = "";
+    private boolean looking;
 
     private static final int ROW = 14;
 
@@ -60,11 +63,15 @@ final class FilePicker {
         pen.small(pen.cutStart(folder, w - 16), x + 8, y + 21, c.dim());
         pen.fill(x + 1, y + 30, w - 2, 1, c.edge());
         int at = y + 33;
-        if (folder.lastIndexOf('/') >= 0 && !folder.equals("/")) {
+        if (folder.lastIndexOf('/') >= 0 && !folder.equals("/") && !folder.endsWith(":/")) {
             at = row(pen, c, x, at, w, Icon.FOLDER, AgentTexts.say(AgentTexts.UP), this::up);
         }
-        if (names.isEmpty()) {
-            pen.words(AgentTexts.say(AgentTexts.EMPTY_FOLDER), x + 11, at + 3, c.dim());
+        if (!said.isEmpty()) {
+            pen.words(pen.cut(said, w - 22), x + 11, at + 3, c.troubleInk());
+            at += ROW;
+        } else if (names.isEmpty()) {
+            pen.words(AgentTexts.say(looking ? AgentTexts.READING_FOLDER : AgentTexts.EMPTY_FOLDER), x + 11, at + 3,
+                    c.dim());
         }
         for (int i = from; i < names.size() && at + ROW < y + h; i++) {
             final String name = names.get(i);
@@ -88,9 +95,14 @@ final class FilePicker {
         if (name.endsWith("/")) {
             go(base + name.substring(0, name.length() - 1));
         } else {
-            close();
+            said = "";
             then.accept(base + name);
         }
+    }
+
+    /** Says why what was picked cannot be handed over; it stays open for another to be. */
+    void says(final String why) {
+        said = why;
     }
 
     private void up() {
@@ -104,9 +116,17 @@ final class FilePicker {
         folder = to;
         names = List.of();
         from = 0;
+        said = "";
+        looking = true;
         link.work(DoWork.Kind.LIST, to, "", null, done -> {
-            if (done.ok() && folder.equals(to)) {
+            if (!folder.equals(to)) {
+                return;
+            }
+            looking = false;
+            if (done.ok()) {
                 names = done.text().lines().toList();
+            } else {
+                said = done.text();
             }
         });
     }

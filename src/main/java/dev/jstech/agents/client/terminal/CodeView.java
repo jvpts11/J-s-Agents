@@ -19,6 +19,7 @@ import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.model.Brand;
 import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.run.AgentRun;
+import dev.jstech.agents.run.Entry;
 import dev.jstech.agents.run.Telling;
 import dev.jstech.agents.run.Wanted;
 import dev.jstech.agents.talk.Tokens;
@@ -29,7 +30,9 @@ import dev.jstech.core.text.TextKey;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.WeakHashMap;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
@@ -44,10 +47,13 @@ final class CodeView {
     private final AgentSession session;
     /* How many lines up from the last the player has turned. */
     private int up;
+    /* How many lines of what was told the terminal had room for as it was last drawn. */
+    private int room = 1;
+    private final KeptPictures pictures;
+    private final Map<Entry, Told.Laid> laid = new WeakHashMap<>();
 
     private static final int BLINK = 500;
     private static final int VERB = 2_400;
-    private static final int MOST_DIFF = 10;
     private static final int MOST_TYPED = 5;
     private static final int METER = 9;
     private static final int LEFT_METER = 12;
@@ -77,10 +83,16 @@ final class CodeView {
     CodeView(final AgentSession session) {
         this.session = session;
         this.brand = session.brand();
+        this.pictures = new KeptPictures(session);
     }
 
     void turn(final int by) {
         up += by;
+    }
+
+    /** Turns a page up or down: all but one line of what is seen, so that no line is ever skipped. */
+    void page(final int way) {
+        up += way * Math.max(1, room - 1);
     }
 
     void toEnd() {
@@ -92,7 +104,8 @@ final class CodeView {
         final TextScreen screen = new TextScreen(columns, rows, inks.words(), inks.ground());
         final int wide = columns - 2 * TerminalLook.MARGIN;
         final Scroll scroll = new Scroll(wide);
-        final Told told = new Told(session, inks, scroll);
+        pictures.keep();
+        final Told told = new Told(session, inks, scroll, pictures, laid);
         final boolean opening = session.entries().isEmpty() && !session.run().busy() && foot.aside().isEmpty()
                 && foot.menu() == null;
         final boolean page = opening && wide >= WIDE_PAGE && rows >= TALL_PAGE;
@@ -105,6 +118,7 @@ final class CodeView {
         }
         told.write(session.entries());
         aside(scroll, inks, foot.aside());
+        final int question = scroll.lines().size();
         if (foot.menu() != null) {
             menu(scroll, inks, told, foot.menu());
         } else if (foot.instead()) {
@@ -112,13 +126,16 @@ final class CodeView {
         }
         final int typed = foot.menu() != null ? 0 : Math.min(MOST_TYPED, spans(foot.line(), wide).size());
         final int block = typed == 0 ? 3 : typed + (brand == Brand.BRENT ? 3 : 5);
-        final int room = Math.max(1, rows - block - (typed == 0 ? 0 : 1));
+        room = Math.max(1, rows - block - (typed == 0 ? 0 : 1));
         final int all = scroll.lines().size();
         up = Math.clamp(up, 0, Math.max(0, all - room));
         final int from = Math.max(0, all - room - up);
         scroll.on(screen, from, room, 0);
         if (page && from == 0) {
             pictures(screen, inks);
+        }
+        if (foot.menu() != null && foot.menu().about() instanceof Wanted wanted) {
+            asked(screen, inks, wanted, from - question - 1, columns);
         }
         for (final int at : told.sparks()) {
             if (at >= from && at + TerminalArt.SPARK_TALL <= from + room) {
@@ -139,6 +156,19 @@ final class CodeView {
             brentFoot(screen, inks, columns, rows - 2);
         }
         return screen;
+    }
+
+    /* A question whose beginning is out of sight says so over what is seen of it, and counts as read
+     * once it stood there. */
+    static void asked(final TextScreen screen, final TerminalLook.Inks inks, final Wanted wanted,
+                              final int hidden, final int columns) {
+        if (hidden > 0) {
+            final String says = " " + AgentTexts.say(AgentTexts.MORE_ABOVE, hidden) + " ";
+            screen.put(Math.max(0, columns - says.length() - TerminalLook.MARGIN - 1), 0, says, inks.ground(),
+                    inks.accent());
+        } else {
+            wanted.seen(Util.getNanos());
+        }
     }
 
     // the pages they open on
@@ -290,12 +320,13 @@ final class CodeView {
         if (menu.about() instanceof Wanted wanted && !(wanted.act() instanceof Act.PresentPlan)) {
             final Scroll in = new Scroll(scroll.columns() - Scroll.FRAME);
             wanted(in, wanted, inks);
+            ActWords.besides(wanted, session).forEach(each -> in.words(" ", inks.dim(), each, inks.accent()));
             in.line(Told.run(RULE.repeat(in.columns()), inks.edge()));
             options(in, menu, inks);
             in.line(Told.run("esc ", inks.accent()), Told.run(AgentTexts.say(TerminalTexts.ESC_STOPS), inks.dim()));
             final boolean files = wanted.diff().isPresent();
-            final String title = files ? ActWords.did(wanted.act(), session.folder()) : ActWords.asks(wanted.act(),
-                    wanted.helper().isEmpty() ? brand.shown() : wanted.helper());
+            final String title = ActWords.asks(wanted.act(), wanted.helper().isEmpty() ? brand.shown()
+                    : wanted.helper());
             scroll.framed(in, told.frame(scroll.columns()), Told.run(title, inks.accent()), files
                     ? Told.run(Changes.told(wanted.diff().get()), inks.good()) : null);
             return;
@@ -311,10 +342,10 @@ final class CodeView {
         for (int i = 0; i < menu.options().size(); i++) {
             final String words = i + 1 + ". " + menu.options().get(i);
             if (i == menu.at()) {
-                scroll.band(plan ? inks.planRow() : inks.pick(), Told.run(" > " + words, plan ? inks.plan()
-                        : inks.accent()));
+                scroll.words(" > ", plan ? inks.plan() : inks.accent(), words, plan ? inks.plan() : inks.accent(),
+                        plan ? inks.planRow() : inks.pick());
             } else {
-                scroll.line(Told.run("   " + words, inks.words()));
+                scroll.words("   ", inks.words(), words, inks.words());
             }
         }
     }
@@ -322,11 +353,12 @@ final class CodeView {
     private void wanted(final Scroll in, final Wanted wanted, final TerminalLook.Inks inks) {
         final Optional<Diff> diff = wanted.diff();
         if (diff.isPresent()) {
-            Changes.write(in, diff.get(), MOST_DIFF, inks);
+            in.words(" ", inks.dim(), Telling.brief(wanted.act(), session.folder()), inks.words());
+            Changes.write(in, diff.get(), inks);
         } else if (wanted.act() instanceof Act.RunCommand command) {
             in.words(" > ", inks.accent(), command.command(), inks.words(), inks.row());
         } else if (wanted.act() instanceof Act.Deploy deploy) {
-            Duties.write(in, deploy.duty(), session.model().shown() + ", " + DutyTexts.effort(session.effort()), inks);
+            Duties.write(in, deploy.duty(), session, inks);
         } else if (wanted.act() instanceof Act.AskAgent ask) {
             in.words(" ", inks.dim(), ask.to(), inks.accent()).words(" ", inks.dim(), ask.words(), inks.words());
         } else if (!(wanted.act() instanceof Act.SeeScreen)) {

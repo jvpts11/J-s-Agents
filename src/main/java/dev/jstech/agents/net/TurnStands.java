@@ -31,6 +31,8 @@ public record TurnStands(UUID turn, int how, int before) implements CustomPacket
     public static final int NOT_SERVED = 2;
     /** The machine went off, or let the model go, while it held them. */
     public static final int LOST = 3;
+    /** The machines that have it loaded never have the tokens one answer takes. */
+    public static final int TOO_SLOW = 4;
 
     public static final Type<TurnStands> TYPE = new Type<>(JsAgents.id("turn_stands"));
     public static final StreamCodec<RegistryFriendlyByteBuf, TurnStands> CODEC = StreamCodec.composite(

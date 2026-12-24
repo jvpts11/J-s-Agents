@@ -25,9 +25,13 @@ final class Composer {
     private final Brand brand;
     private final InputBox input = new InputBox(8_000, false);
     private final List<AgentRun.Attached> attached = new ArrayList<>();
+    /* The file shown first of those there is no room to show all of. */
+    private int first;
 
     private static final int MOST_NAME = 80;
     private static final int SWITCH = 14;
+    /* The room of what says how many files more there are. */
+    private static final int MORE = 24;
 
     Composer(final AgentWindow window) {
         this.window = window;
@@ -150,7 +154,7 @@ final class Composer {
     }
 
     private void send(final Pen pen, final WindowLook.Colours c, final int x, final int y) {
-        final boolean busy = session.run().busy();
+        final boolean busy = session.busy();
         final boolean lit = busy || ready();
         if (!lit) {
             pen.fill(x, y, 15, 14, c.fieldEdge());
@@ -164,8 +168,8 @@ final class Composer {
         final int ink = lit ? c.onAccent() : c.field();
         icon.draw(pen, x + 7 - icon.width() / 2, y + 7 - icon.height() / 2, ink, ink);
         pen.spot(x, y, 15, 14, () -> {
-            if (session.run().busy()) {
-                session.run().stop();
+            if (session.busy()) {
+                session.stop();
             } else {
                 window.send();
             }
@@ -174,10 +178,17 @@ final class Composer {
 
     private void chips(final Pen pen, final WindowLook.Colours c, final int x, final int y, final int w) {
         int at = x;
-        for (final AgentRun.Attached file : List.copyOf(attached)) {
+        final List<AgentRun.Attached> all = List.copyOf(attached);
+        for (int i = 0; i < all.size(); i++) {
+            final int next = (first + i) % all.size();
+            final AgentRun.Attached file = all.get(next);
             final String words = pen.cut(Paths.name(file.path()), MOST_NAME);
             final int wide = pen.width(words) + 25;
-            if (at + wide > x + w) {
+            final int left = all.size() - i;
+            if (at + wide + (left > 1 ? MORE : 0) > x + w) {
+                // The ones there is no room for go too: how many there are is said, and a click shows them.
+                pen.words(AgentTexts.say(AgentTexts.MORE_FILES, left), at + 2, y, c.accent());
+                pen.spot(at, y - 2, MORE, 12, () -> first = next);
                 return;
             }
             pen.fill(at, y - 2, wide, 12, c.sel());

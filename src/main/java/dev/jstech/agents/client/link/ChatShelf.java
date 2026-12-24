@@ -10,25 +10,35 @@ package dev.jstech.agents.client.link;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
-import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import dev.jstech.agents.act.Paths;
 import dev.jstech.agents.model.Brand;
 import dev.jstech.agents.net.DoWork;
+import dev.jstech.agents.net.Standing;
+import dev.jstech.agents.net.WorkDone;
 import dev.jstech.agents.talk.Message;
+import dev.jstech.agents.talk.Nesting;
 import dev.jstech.agents.talk.TalkJson;
+import dev.jstech.agents.text.Plain;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import net.minecraft.client.Minecraft;
+import org.jetbrains.annotations.Nullable;
 
 /**
  * An agent's chats and projects on the disk of the computer it is on, in a folder of its own in the person's: anybody
- * who sits at the computer finds them there, and they are gone with the disk.
+ * who sits at the computer finds the files there, and they are gone with the disk. Since anybody may write in them, each
+ * carries the seal of the player whose game kept it: what does not is shown, and is no word of this player's.
  */
 public final class ChatShelf {
 
@@ -36,27 +46,47 @@ public final class ChatShelf {
     private final Brand brand;
     private final List<Chat> chats = new ArrayList<>();
     private final List<Project> projects = new ArrayList<>();
-    /* What each part of a chat held when it was last written, so only the parts that changed are written again. */
+    /* What each part of a chat holds as it was last read or written, so only the parts that changed are written again. */
     private final Map<String, String> written = new HashMap<>();
+    /* The chats being written, each with what is to be written after, if anything. */
+    private final Map<String, Optional<Saving>> saving = new HashMap<>();
+    /* The ones the computer did not take, to be written once more. */
+    private final Map<String, Saving> owing = new LinkedHashMap<>();
     /* What this shelf changed or let go since it last wrote its list: of anything else, what the file says stands. */
     private final Set<String> touched = new HashSet<>();
     private final Set<String> gone = new HashSet<>();
-    private String model = "";
-    private String effort = "";
+    /* The list as it was read, so that what a later version of the mod put there goes back as it was. */
+    private JsonObject file = new JsonObject();
+    @Nullable
+    private Pick pick;
+    private boolean later;
     private boolean asked;
     private boolean read;
     private boolean writing;
     private boolean owed;
     private int tries;
+    private int triedAt;
+    private Runnable onRefused = () -> { };
 
     /* A file of a computer holds little more than this. */
     private static final int MOST_PART = 30_000;
     private static final int MOST_LINE = 28_000;
+    private static final int MOST_PARTS = 99;
     private static final int MOST_CHATS = 40;
     private static final int MOST_PROJECTS = 20;
     /** The most letters a project's instructions have: the list of all there is goes in one file of the computer. */
     public static final int MOST_INSTRUCTIONS = 1_000;
+    private static final int MOST_NAME = 60;
     private static final int TRIES = 3;
+    private static final int AGAIN = 200;
+    /* An id is part of a path: one that is anything but a plain name is none this program wrote. */
+    private static final Pattern ID = Pattern.compile("[0-9a-f-]{8,40}");
+    private static final int FORMAT = 1;
+    private static final String FORM = "format";
+    private static final String SEAL = "seal";
+    private static final String CHATS = "chats";
+    private static final String PROJECTS = "projects";
+    private static final String PICKS = "picks";
 
     /**
      * A chat kept.
@@ -66,17 +96,50 @@ public final class ChatShelf {
      * @param project the project it is in, or empty
      * @param when    when it was last gone on with, in the player's own time
      * @param parts   how many files it takes
+     * @param by      whose it is, by their id; empty when nobody said
      */
-    public record Chat(String id, String title, String project, long when, int parts) {
+    public record Chat(String id, String title, String project, long when, int parts, String by) {
     }
 
-    /** A project: a folder of the computer, and what the agent keeps to in it. */
-    public record Project(String name, String folder, String instructions) {
+    /**
+     * A project: a folder of the computer, and what the agent keeps to in it.
+     *
+     * @param own whether it stands as this player saved it. One that does not may say anything: its folder is not read
+     *            without asking, and what it has the agent keep to is left out, until the player saved it themselves
+     */
+    public record Project(String name, String folder, String instructions, boolean own) {
+
+        public Project(final String name, final String folder, final String instructions) {
+            this(name, folder, instructions, true);
+        }
+    }
+
+    /**
+     * What was said in a chat.
+     *
+     * @param own   whether every word of it is as this player's game kept it
+     * @param whole whether all of it was read: one that was not is never written over
+     */
+    public record Kept(List<Message> messages, boolean own, boolean whole) {
+    }
+
+    /** The model a player picked last here, and how hard it was to try. */
+    private record Pick(String model, String effort) {
+    }
+
+    /** A chat to be written, and who is told under which name it goes in the end. */
+    private record Saving(Chat chat, List<Message> messages, Consumer<String> moved) {
     }
 
     public ChatShelf(final ComputerLink link, final Brand brand) {
         this.link = link;
         this.brand = brand;
+    }
+
+    /** Has {@code refused} run when the computer does not take a chat, its disk being full for one. */
+    public ChatShelf telling(final Runnable refused) {
+        onRefused = refused;
+        return this;
     }
 
     /** Reads what is there, once the computer has said where its folders are; called as often as one likes. */
@@ -98,6 +161,12 @@ public final class ChatShelf {
                 }
             });
         }
+        if (!owing.isEmpty() && Links.now() - triedAt >= AGAIN) {
+            triedAt = Links.now();
+            final List<Saving> again = List.copyOf(owing.values());
+            owing.clear();
+            again.forEach(this::save);
+        }
     }
 
     /** Whether what is there was read. */
@@ -105,9 +174,10 @@ public final class ChatShelf {
         return read;
     }
 
-    /** The chats, the last gone on with first. */
+    /** The player's chats, the last gone on with first; another's at the same computer are that player's to see. */
     public List<Chat> chats() {
-        return List.copyOf(chats);
+        final String me = me();
+        return chats.stream().filter(each -> each.by().isEmpty() || each.by().equals(me)).toList();
     }
 
     public List<Project> projects() {
@@ -124,38 +194,49 @@ public final class ChatShelf {
         return projects.stream().filter(each -> each.name().equals(name)).findFirst();
     }
 
-    /** The model picked last, by its id, or empty. */
+    /** The model this player picked last, by its id, or empty. */
     public String model() {
-        return model;
+        return pick == null ? "" : pick.model();
     }
 
     public void model(final String picked) {
-        if (!model.equals(picked)) {
-            model = picked;
+        if (!model().equals(picked)) {
+            pick = new Pick(picked, effort());
             keepIndex();
         }
     }
 
-    /** How hard it was last picked to try, by its name, or empty. */
+    /** How hard this player last picked it to try, by its name, or empty. */
     public String effort() {
-        return effort;
+        return pick == null ? "" : pick.effort();
     }
 
     public void effort(final String picked) {
-        if (!effort.equals(picked)) {
-            effort = picked;
+        if (!effort().equals(picked)) {
+            pick = new Pick(model(), picked);
             keepIndex();
         }
     }
 
-    /** Adds a project, or changes the one of its name. */
-    public void keep(final Project project) {
-        final int at = projects.indexOf(project(project.name()).orElse(null));
-        if (at < 0) {
-            projects.add(project);
-        } else {
-            projects.set(at, project);
+    /**
+     * Adds a project, or changes the one of its name; it is this player's from now on.
+     *
+     * @param before what it was called, for one the player gives another name: its chats go with it. Empty for none
+     */
+    public void keep(final Project project, final String before) {
+        if (!before.isEmpty() && !before.equals(project.name())) {
+            chats.replaceAll(each -> {
+                if (!each.project().equals(before)) {
+                    return each;
+                }
+                touched.add(each.id());
+                return new Chat(each.id(), each.title(), project.name(), each.when(), each.parts(), each.by());
+            });
+            projects.removeIf(each -> each.name().equals(before));
+            touched.remove(before);
+            gone.add(before);
         }
+        put(new Project(project.name(), project.folder(), project.instructions(), true));
         touched.add(project.name());
         gone.remove(project.name());
         keepIndex();
@@ -163,41 +244,41 @@ public final class ChatShelf {
 
     /** Forgets a project; its folder and its chats stay. */
     public void forget(final Project project) {
-        projects.remove(project);
+        projects.removeIf(each -> each.name().equals(project.name()));
+        touched.remove(project.name());
         gone.add(project.name());
         keepIndex();
     }
 
-    /** Hands {@code then} what was said in a chat; nothing at all when its files are gone. */
-    public void read(final Chat chat, final Consumer<List<Message>> then) {
-        final List<Message> out = new ArrayList<>();
-        read(chat, 0, out, then);
+    /** Hands {@code then} what was said in a chat, as far as it could be read. */
+    public void read(final Chat chat, final Consumer<Kept> then) {
+        read(chat, 0, new Kept(List.of(), true, true), then);
     }
 
-    /** Keeps a chat as it stands, under that title, in that project. */
+    /**
+     * Keeps a chat as it stands, under that title, in that project.
+     *
+     * @param moved told the name it is kept under, when somebody else changed it since and it goes under a new one
+     */
     public void keep(final String id, final String title, final String project, final long when,
-                     final List<Message> messages) {
-        final List<String> parts = parts(messages);
-        for (int at = 0; at < parts.size(); at++) {
-            final String path = path(id, at);
-            if (!parts.get(at).equals(written.put(path, parts.get(at)))) {
-                link.work(DoWork.Kind.KEEP, path, parts.get(at), null, done -> { });
-            }
+                     final List<Message> messages, final Consumer<String> moved) {
+        final Chat chat = new Chat(id, title, project, when, 1, me());
+        put(chat);
+        save(new Saving(chat, messages, moved));
+        while (chats().size() > MOST_CHATS) {
+            delete(chats().getLast());
         }
-        chats.removeIf(each -> each.id().equals(id));
-        chats.addFirst(new Chat(id, title, project, when, parts.size()));
-        touched.add(id);
-        while (chats.size() > MOST_CHATS) {
-            delete(chats.getLast());
-        }
-        keepIndex();
     }
 
     /** Deletes a chat and its files. */
     public void delete(final Chat chat) {
-        chats.remove(chat);
+        final int parts = Math.max(chat.parts(), chats.stream().filter(each -> each.id().equals(chat.id()))
+                .mapToInt(Chat::parts).max().orElse(0));
+        chats.removeIf(each -> each.id().equals(chat.id()));
+        touched.remove(chat.id());
+        owing.remove(chat.id());
         gone.add(chat.id());
-        for (int at = 0; at < chat.parts(); at++) {
+        for (int at = 0; at < parts; at++) {
             written.remove(path(chat.id(), at));
             link.work(DoWork.Kind.DELETE, path(chat.id(), at), "", null, done -> { });
         }
@@ -206,51 +287,167 @@ public final class ChatShelf {
 
     /** The folder the agent keeps its things in, named as such programs name theirs. */
     public String folder() {
-        final String home = link.standing().map(standing -> standing.home()).orElse("");
+        final String home = link.standing().map(Standing::home).orElse("");
         return (home.endsWith("/") ? home : home + "/") + "." + brand.id();
     }
 
-    private void read(final Chat chat, final int part, final List<Message> so, final Consumer<List<Message>> then) {
+    private void put(final Chat chat) {
+        chats.removeIf(each -> each.id().equals(chat.id()));
+        chats.addFirst(chat);
+        touched.add(chat.id());
+        gone.remove(chat.id());
+    }
+
+    private void put(final Project project) {
+        final int at = projects.indexOf(project(project.name()).orElse(null));
+        if (at < 0) {
+            projects.add(project);
+        } else {
+            projects.set(at, project);
+        }
+    }
+
+    private void read(final Chat chat, final int part, final Kept so, final Consumer<Kept> then) {
         if (part >= chat.parts()) {
             then.accept(so);
             return;
         }
-        link.work(DoWork.Kind.READ, path(chat.id(), part), "", null, done -> {
-            if (done.ok()) {
-                written.put(path(chat.id(), part), done.text());
-                done.text().lines().forEach(line -> TalkJson.read(line).ifPresent(so::add));
+        final String path = path(chat.id(), part);
+        link.work(DoWork.Kind.READ, path, "", null, done -> {
+            if (ComputerLink.unanswered(done)) {
+                // The rest of it is not asked for: the chat as it is on the disk stays as it is.
+                then.accept(new Kept(so.messages(), false, false));
+                return;
             }
-            read(chat, part + 1, so, then);
+            if (done.ok()) {
+                written.put(path, done.text());
+            }
+            read(chat, part + 1, done.ok() ? with(so, chat.id(), part, done.text())
+                    : new Kept(so.messages(), so.own(), false), then);
         });
+    }
+
+    /* What one more file of it says, with what the ones before it did. */
+    private static Kept with(final Kept so, final String id, final int part, final String text) {
+        final int first = text.indexOf('\n') + 1;
+        final Optional<JsonObject> head = Nesting.object(text.substring(0, Math.max(0, first))).filter(in ->
+                in.has(FORM));
+        final String body = head.isPresent() ? text.substring(first) : text;
+        final boolean own = head.isPresent() && Links.seal().is(said(head.get(), SEAL), "chat", id,
+                Integer.toString(part), body);
+        boolean whole = so.whole() && head.map(in -> number(in, FORM)).orElse(0L) <= FORMAT;
+        final List<Message> out = new ArrayList<>(so.messages());
+        for (final String line : body.lines().filter(each -> !each.isBlank()).toList()) {
+            final Optional<Message> message = TalkJson.read(line);
+            message.ifPresent(out::add);
+            whole &= message.isPresent();
+        }
+        return new Kept(List.copyOf(out), so.own() && own, whole);
     }
 
     private String path(final String id, final int part) {
         return folder() + "/chats/" + id + "-" + part + ".jsonl";
     }
 
-    /* A chat's messages, one a line, as many to a file as one holds. */
-    private static List<String> parts(final List<Message> messages) {
-        final List<String> out = new ArrayList<>();
+    /* A chat's messages, one a line, as many to a file as one holds, each file with its seal at its head. */
+    private static List<String> parts(final String id, final List<Message> messages) {
+        final List<String> bodies = new ArrayList<>();
         final StringBuilder part = new StringBuilder();
         for (final Message message : messages) {
-            final String line = TalkJson.line(message);
-            // One message too long for a file of its own is left out rather than cut into something that does not read.
-            if (line.length() <= MOST_LINE) {
-                if (part.length() + line.length() > MOST_PART) {
-                    out.add(part.toString());
-                    part.setLength(0);
-                }
-                part.append(line).append('\n');
+            final String line = Shortened.line(message, MOST_LINE);
+            if (part.length() + line.length() > MOST_PART) {
+                bodies.add(part.toString());
+                part.setLength(0);
+            }
+            part.append(line).append('\n');
+        }
+        bodies.add(part.toString());
+        // Of a chat longer than its files are counted to, the last of it is what is gone on from.
+        final List<String> last = bodies.subList(Math.max(0, bodies.size() - MOST_PARTS), bodies.size());
+        final List<String> out = new ArrayList<>();
+        for (int at = 0; at < last.size(); at++) {
+            final JsonObject head = new JsonObject();
+            head.addProperty(FORM, FORMAT);
+            head.addProperty(SEAL, Links.seal().of("chat", id, Integer.toString(at), last.get(at)));
+            out.add(head + "\n" + last.get(at));
+        }
+        return out;
+    }
+
+    /* One writing of a chat at a time, each on top of the last, so that no answer is about a file changed since. */
+    private void save(final Saving what) {
+        final String id = what.chat().id();
+        if (later) {
+            onRefused.run();
+            return;
+        }
+        if (saving.containsKey(id)) {
+            saving.put(id, Optional.of(what));
+            return;
+        }
+        final List<String> parts = parts(id, what.messages());
+        final Map<String, String> fresh = new LinkedHashMap<>();
+        for (int at = 0; at < parts.size(); at++) {
+            if (!parts.get(at).equals(written.get(path(id, at)))) {
+                fresh.put(path(id, at), parts.get(at));
             }
         }
-        out.add(part.toString());
-        return out;
+        final Chat chat = what.chat();
+        chats.replaceAll(each -> each.id().equals(id) ? new Chat(id, chat.title(), chat.project(), chat.when(),
+                parts.size(), chat.by()) : each);
+        saving.put(id, Optional.empty());
+        write(what, new ArrayList<>(fresh.entrySet()));
+    }
+
+    private void write(final Saving what, final List<Map.Entry<String, String>> left) {
+        final String id = what.chat().id();
+        if (left.isEmpty()) {
+            keepIndex();
+            saving.remove(id).ifPresent(this::save);
+            return;
+        }
+        final Map.Entry<String, String> one = left.removeFirst();
+        link.work(DoWork.Kind.WRITE, one.getKey(), one.getValue(), written.get(one.getKey()), done -> {
+            if (done.ok()) {
+                written.put(one.getKey(), one.getValue());
+                write(what, left);
+                return;
+            }
+            final Saving last = saving.remove(id).orElse(what);
+            if (done.text().equals(DoWork.CHANGED)) {
+                apart(last);
+            } else {
+                refused(last, done);
+            }
+        });
+    }
+
+    /* Another window or another player went on with the same chat: this one goes on under a name of its own. */
+    private void apart(final Saving what) {
+        final Chat was = what.chat();
+        final String id = UUID.randomUUID().toString();
+        written.keySet().removeIf(each -> each.startsWith(folder() + "/chats/" + was.id()));
+        chats.removeIf(each -> each.id().equals(was.id()));
+        touched.remove(was.id());
+        final Chat chat = new Chat(id, was.title(), was.project(), was.when(), 1, was.by());
+        put(chat);
+        what.moved().accept(id);
+        save(new Saving(chat, what.messages(), what.moved()));
+    }
+
+    /* Tried again as long as the shelf is open: with the disk full, or with the computer's screen closed for a while. */
+    private void refused(final Saving what, final WorkDone done) {
+        owing.put(what.chat().id(), what);
+        triedAt = Links.now();
+        if (!ComputerLink.unanswered(done)) {
+            onRefused.run();
+        }
     }
 
     /*
      * Writes the list of what there is. Another window of the agent, or another player at the same computer, may have
-     * written it since: it is read again first, what they added is taken in, and it is written only if it still is as
-     * it was read.
+     * written it since: it is read again first, what they added is taken in and what they deleted is let go, and it is
+     * written only if it still is as it was read.
      */
     private void keepIndex() {
         if (!read || writing) {
@@ -260,8 +457,18 @@ public final class ChatShelf {
         owed = false;
         writing = true;
         link.work(DoWork.Kind.READ, index(), "", null, had -> {
-            if (had.ok()) {
-                take(had.text());
+            if (ComputerLink.unanswered(had)) {
+                writing = false;
+                owed = true;
+                return;
+            }
+            if (had.ok() && !take(had.text()) && !had.text().isBlank()) {
+                // Somebody left a slip in it: it is set aside before it is written over.
+                link.work(DoWork.Kind.KEEP, folder() + "/index.bad.json", had.text(), null, done -> { });
+            }
+            if (later) {
+                writing = false;
+                return;
             }
             final Set<String> told = Set.copyOf(touched);
             link.work(DoWork.Kind.WRITE, index(), said(), had.ok() ? had.text() : null, done -> {
@@ -284,82 +491,139 @@ public final class ChatShelf {
     }
 
     private String said() {
-        final JsonObject out = new JsonObject();
-        out.addProperty("model", model);
-        out.addProperty("effort", effort);
+        final JsonObject out = file.deepCopy();
+        out.addProperty(FORM, FORMAT);
+        if (pick != null) {
+            final JsonObject picks = out.get(PICKS) instanceof JsonObject there ? there : new JsonObject();
+            final JsonObject mine = new JsonObject();
+            mine.addProperty("model", pick.model());
+            mine.addProperty("effort", pick.effort());
+            picks.add(me(), mine);
+            out.add(PICKS, picks);
+        }
         final JsonArray all = new JsonArray();
         for (final Chat chat : chats) {
-            final JsonObject one = new JsonObject();
+            final JsonObject one = kept(CHATS, "id", chat.id());
             one.addProperty("id", chat.id());
             one.addProperty("title", chat.title());
             one.addProperty("project", chat.project());
             one.addProperty("when", chat.when());
             one.addProperty("parts", chat.parts());
+            one.addProperty("by", chat.by());
             all.add(one);
         }
-        out.add("chats", all);
+        out.add(CHATS, all);
         final JsonArray folders = new JsonArray();
         for (final Project project : projects) {
-            final JsonObject one = new JsonObject();
+            final JsonObject one = kept(PROJECTS, "name", project.name());
             one.addProperty("name", project.name());
             one.addProperty("folder", project.folder());
             one.addProperty("instructions", project.instructions());
+            if (project.own()) {
+                // Another player's keeps the seal of theirs, by which their own game knows it.
+                one.addProperty(SEAL, seal(project.name(), project.folder(), project.instructions()));
+            }
             folders.add(one);
         }
-        out.add("projects", folders);
+        out.add(PROJECTS, folders);
         return out.toString();
     }
 
-    /* What the file says of a chat or a project stands, unless this shelf changed it or let it go since. */
-    private void take(final Chat chat) {
-        if (!gone.contains(chat.id()) && !touched.contains(chat.id())) {
-            chats.removeIf(each -> each.id().equals(chat.id()));
-            chats.add(chat);
-        }
-    }
-
-    private void take(final Project project) {
-        if (!gone.contains(project.name()) && !touched.contains(project.name())) {
-            final int at = projects.indexOf(project(project.name()).orElse(null));
-            if (at < 0) {
-                projects.add(project);
-            } else {
-                projects.set(at, project);
-            }
-        }
-    }
-
-    /* Whoever sits at the computer may have written in the file, so what does not read of it is passed over. */
-    private void take(final String text) {
-        try {
-            final JsonObject in = JsonParser.parseString(text).getAsJsonObject();
-            model = model.isEmpty() ? said(in, "model") : model;
-            effort = effort.isEmpty() ? said(in, "effort") : effort;
-            if (in.get("chats") instanceof JsonArray all) {
-                for (final JsonElement each : all) {
-                    final JsonObject one = each.getAsJsonObject();
-                    // An id is part of a path: one that is anything but a plain name is none this program wrote.
-                    if (said(one, "id").matches("[0-9a-f-]{8,40}")) {
-                        take(new Chat(said(one, "id"), said(one, "title"), said(one, "project"),
-                                one.get("when").getAsLong(), Math.clamp(one.get("parts").getAsLong(), 1, 99)));
-                    }
+    /* An entry of the list as it was read, with whatever this version knows nothing of; a new one for none. */
+    private JsonObject kept(final String list, final String key, final String is) {
+        if (file.get(list) instanceof JsonArray all) {
+            for (final JsonElement each : all) {
+                if (each instanceof JsonObject one && said(one, key).equals(is)) {
+                    return one.deepCopy();
                 }
             }
-            if (in.get("projects") instanceof JsonArray all) {
-                for (final JsonElement each : all) {
-                    final JsonObject one = each.getAsJsonObject();
-                    take(new Project(said(one, "name"), said(one, "folder"), said(one, "instructions")));
-                }
-            }
-            chats.sort(Comparator.comparingLong(Chat::when).reversed());
-        } catch (final JsonParseException | IllegalStateException | UnsupportedOperationException
-                       | NullPointerException | NumberFormatException spoiled) {
-            // What was read before it stays.
         }
+        return new JsonObject();
+    }
+
+    /*
+     * Takes in what the file says. Whoever sits at the computer may have written in it, so what does not read of it is
+     * passed over, one entry at a time; of a chat or a project it stands, unless this shelf changed it or let it go
+     * since. Whether it read at all.
+     */
+    private boolean take(final String text) {
+        final Optional<JsonObject> found = Nesting.object(text);
+        if (found.isEmpty()) {
+            return false;
+        }
+        file = found.get();
+        later = number(file, FORM) > FORMAT;
+        if (pick == null && file.get(PICKS) instanceof JsonObject picks && picks.get(me()) instanceof JsonObject mine) {
+            pick = new Pick(said(mine, "model"), said(mine, "effort"));
+        }
+        final Map<String, Chat> talks = new LinkedHashMap<>();
+        entries(CHATS).forEach(one -> chat(one).ifPresent(chat -> talks.put(chat.id(), chat)));
+        final Map<String, Project> named = new LinkedHashMap<>();
+        entries(PROJECTS).forEach(one -> {
+            final Project project = project(one);
+            if (!project.name().isEmpty() && named.size() < MOST_PROJECTS) {
+                named.put(project.name(), project);
+            }
+        });
+        chats.removeIf(each -> !touched.contains(each.id()));
+        talks.values().stream().filter(each -> !gone.contains(each.id()) && !touched.contains(each.id()))
+                .forEach(chats::add);
+        chats.sort(Comparator.comparingLong(Chat::when).reversed());
+        projects.removeIf(each -> !touched.contains(each.name()));
+        named.values().stream().filter(each -> !gone.contains(each.name()) && !touched.contains(each.name()))
+                .forEach(this::put);
+        return true;
+    }
+
+    private List<JsonObject> entries(final String list) {
+        final List<JsonObject> out = new ArrayList<>();
+        if (file.get(list) instanceof JsonArray all) {
+            all.forEach(each -> {
+                if (each instanceof JsonObject one) {
+                    out.add(one);
+                }
+            });
+        }
+        return out;
+    }
+
+    private static Optional<Chat> chat(final JsonObject in) {
+        final String id = said(in, "id");
+        return !ID.matcher(id).matches() ? Optional.empty() : Optional.of(new Chat(id,
+                Plain.visible(said(in, "title")).replace('\n', ' '), said(in, "project"), number(in, "when"),
+                (int) Math.clamp(number(in, "parts"), 1L, MOST_PARTS), said(in, "by")));
+    }
+
+    private static Project project(final JsonObject in) {
+        final String name = said(in, "name");
+        final String folder = said(in, "folder");
+        final String instructions = said(in, "instructions");
+        final boolean own = Links.seal().is(said(in, SEAL), "project", name, folder, instructions);
+        if (own) {
+            return new Project(name, folder, instructions, true);
+        }
+        final String plain = Plain.visible(instructions);
+        return new Project(Plain.name(name, MOST_NAME), Plain.isVisible(folder) ? Paths.tidy(folder) : "",
+                plain.substring(0, Math.min(plain.length(), MOST_INSTRUCTIONS)), false);
+    }
+
+    private static String seal(final String name, final String folder, final String instructions) {
+        return Links.seal().of("project", name, folder, instructions);
+    }
+
+    private static String me() {
+        return Minecraft.getInstance().getUser().getProfileId().toString();
     }
 
     private static String said(final JsonObject in, final String key) {
-        final JsonElement found = in.get(key);
-        return found != null && found.isJsonPrimitive() ? found.getAsString() : "";
+        return in.get(key) instanceof JsonPrimitive found ? found.getAsString() : "";
+    }
+
+    private static long number(final JsonObject in, final String key) {
+        try {
+            return in.get(key) instanceof JsonPrimitive found ? found.getAsLong() : 0L;
+        } catch (final NumberFormatException noNumber) {
+            return 0L;
+        }
     }
 }

@@ -28,6 +28,11 @@ public final class Serving {
                 .filter(model::equals).isPresent()).toList();
     }
 
+    /** Whether none of them gives the model what one conversation takes, even with nobody else on it. */
+    public static boolean tooSlow(final List<LoadedLanguageModel> serving) {
+        return serving.stream().allMatch(each -> each.tokens() < each.model().tokens());
+    }
+
     /** Holds the tokens of a conversation on the first of them with room for it; empty when none has. */
     public static Optional<ITokenLease> hold(final List<LoadedLanguageModel> serving, final String holder) {
         return serving.stream().filter(each -> each.roomFor() > 0)

@@ -7,7 +7,9 @@
  */
 package dev.jstech.agents.client;
 
+import dev.jstech.agents.client.link.DutyShelf;
 import dev.jstech.agents.duty.Duty;
+import dev.jstech.agents.duty.Hears;
 import dev.jstech.agents.model.Effort;
 import dev.jstech.core.text.TextHolder;
 import dev.jstech.core.text.TextKey;
@@ -36,10 +38,24 @@ public final class DutyTexts {
     public static final TextKey HERE = TextKey.of("jsagents.work.here", "on this computer");
     public static final TextKey EVERY = TextKey.of("jsagents.work.every", "every %s min");
     public static final TextKey LETTERS = TextKey.of("jsagents.work.letters", "for letters");
+    public static final TextKey HEARS = TextKey.of("jsagents.work.hears", "Answers");
+    private static final TextKey HEARS_NOBODY = TextKey.of("jsagents.work.hears.nobody", "nobody");
+    private static final TextKey HEARS_MINE = TextKey.of("jsagents.work.hears.mine", "your own agents");
+    private static final TextKey HEARS_NETWORK = TextKey.of("jsagents.work.hears.network",
+            "agents of this network; to other players' it only tells what the stock shows");
+    private static final TextKey HEARS_ANYBODY = TextKey.of("jsagents.work.hears.anybody",
+            "anybody who reaches it; to strangers it only tells what the stock shows");
+    public static final TextKey AWAY = TextKey.of("jsagents.work.away", "Without you");
+    private static final TextKey AWAY_SERVER = TextKey.of("jsagents.work.away.server",
+            "this server's provider answers for it");
+    private static final TextKey AWAY_WAITS = TextKey.of("jsagents.work.away.waits", "it waits for you to be back");
+    public static final TextKey HELD = TextKey.of("jsagents.work.held", "paused at its computer");
+    public static final TextKey ASKED = TextKey.of("jsagents.work.asked", "questions: %s, tokens: about %s");
+    public static final TextKey WITHDRAW = TextKey.of("jsagents.work.withdraw", "Take back all your leaves (%s)");
     public static final TextKey WAKES = TextKey.of("jsagents.work.wakes", "Wakes");
     public static final TextKey MAY = TextKey.of("jsagents.work.may", "May type");
     public static final TextKey MAY_NOTHING = TextKey.of("jsagents.work.may_nothing", "no commands");
-    public static final TextKey WRITES = TextKey.of("jsagents.work.writes", "May write in");
+    public static final TextKey WRITES = TextKey.of("jsagents.work.writes", "Reads, writes");
     public static final TextKey OWN_FOLDER = TextKey.of("jsagents.work.own_folder", "its own folder");
     public static final TextKey AWAKE = TextKey.of("jsagents.work.awake", "at it now");
     public static final TextKey PAUSED = TextKey.of("jsagents.work.paused", "paused");
@@ -66,9 +82,32 @@ public final class DutyTexts {
     }
 
     /** What wakes it: a number of minutes, letters, or both. */
-    public static String wakes(final int every, final boolean letters) {
+    public static String wakes(final int every, final Hears hears) {
         final String clock = every == 0 ? "" : AgentTexts.say(EVERY, every);
-        return clock.isEmpty() ? AgentTexts.say(LETTERS) : letters ? clock + ", " + AgentTexts.say(LETTERS) : clock;
+        return clock.isEmpty() ? AgentTexts.say(LETTERS) : hears == Hears.NOBODY ? clock
+                : clock + ", " + AgentTexts.say(LETTERS);
+    }
+
+    /** Whom it answers. */
+    public static String hears(final Hears hears) {
+        return AgentTexts.say(switch (hears) {
+            case NOBODY -> HEARS_NOBODY;
+            case MINE -> HEARS_MINE;
+            case NETWORK -> HEARS_NETWORK;
+            case ANYBODY -> HEARS_ANYBODY;
+        });
+    }
+
+    /** Who answers for it while its player is not there. */
+    public static String away(final boolean byServer) {
+        return AgentTexts.say(byServer ? AWAY_SERVER : AWAY_WAITS);
+    }
+
+    /** How it stands now, in a few words. */
+    public static String stands(final DutyShelf.Seen duty) {
+        return !duty.up() ? AgentTexts.say(OFF) : duty.awake() ? AgentTexts.say(AWAKE)
+                : duty.held() ? AgentTexts.say(HELD) : !duty.on() ? AgentTexts.say(PAUSED)
+                : wakes(duty.every(), duty.hears());
     }
 
     /** What it may type, or that it may type nothing. */

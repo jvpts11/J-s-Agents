@@ -13,8 +13,8 @@ package dev.jstech.agents.talk;
  */
 public final class Tokens {
 
-    /* A token is about four letters of English; code and other languages take a little more. */
-    private static final int LETTERS = 4;
+    /** A token is about four letters of English; code and other languages take a little more. */
+    public static final int LETTERS = 4;
     /* What a message costs besides its words: whose it is and where it ends. */
     private static final int PER_MESSAGE = 4;
     /* A picture of a computer's screen, by what the providers say one of about a megapixel takes. */

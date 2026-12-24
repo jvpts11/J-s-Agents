@@ -9,12 +9,21 @@ package dev.jstech.agents.client.terminal;
 
 import dev.jstech.agents.act.Diff;
 import dev.jstech.agents.client.AgentTexts;
+import dev.jstech.agents.text.Plain;
+import dev.jstech.agents.text.Wrap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-/** The lines a change adds and takes away, each on a ground that says which, its number before it. */
+/**
+ * The lines a change adds and takes away, each on a ground that says which, its number before it. All of each: a line
+ * that ends out of sight may end in anything.
+ */
 final class Changes {
+
+    /* What the number and the mark take before the text. */
+    private static final int BEFORE = 7;
+    private static final String NO_NUMBER = "    ";
 
     private Changes() {
     }
@@ -27,30 +36,31 @@ final class Changes {
                 + (diff.removed() == 0 ? "" : " -" + diff.removed());
     }
 
-    /** Writes no more than so many of them. */
-    static void write(final Scroll scroll, final Diff diff, final int most, final TerminalLook.Inks inks) {
-        final List<Diff.Line> all = diff.lines();
-        for (final Diff.Line line : all.subList(0, Math.min(most, all.size()))) {
-            line(scroll, line, inks);
-        }
-        if (all.size() > most) {
-            scroll.line(new Scroll.Run("     " + AgentTexts.say(AgentTexts.MORE_LINES, all.size() - most), inks.dim()));
-        }
+    /** Writes every one of them. */
+    static void write(final Scroll scroll, final Diff diff, final TerminalLook.Inks inks) {
+        diff.lines().forEach(line -> line(scroll, line, inks));
     }
 
     private static void line(final Scroll scroll, final Diff.Line line, final TerminalLook.Inks inks) {
-        final String number = String.format(Locale.ROOT, "%3d ", line.number());
-        switch (line.kind()) {
-            case ADDED -> marked(scroll, number, "+", line.text(), inks.added(), inks.good(), inks.addedGutter(),
-                    inks.addedOn(), inks);
-            case REMOVED -> marked(scroll, number, "-", line.text(), inks.removed(), inks.bad(),
-                    inks.removedGutter(), inks.removedOn(), inks);
-            case SAME -> {
-                final List<Scroll.Run> runs = new ArrayList<>(List.of(new Scroll.Run(number + "   ", inks.dim())));
-                runs.addAll(Painted.of(line.text(), inks.words(), inks));
-                scroll.line(runs.toArray(Scroll.Run[]::new));
+        if (line.kind() == Diff.Kind.GAP) {
+            scroll.line(new Scroll.Run("  ...", inks.dim()));
+            return;
+        }
+        String number = String.format(Locale.ROOT, "%3d ", line.number());
+        for (final String some : Wrap.lines(Plain.visible(line.text()), Math.max(1, scroll.columns() - BEFORE),
+                String::length)) {
+            switch (line.kind()) {
+                case ADDED -> marked(scroll, number, "+", some, inks.added(), inks.good(), inks.addedGutter(),
+                        inks.addedOn(), inks);
+                case REMOVED -> marked(scroll, number, "-", some, inks.removed(), inks.bad(), inks.removedGutter(),
+                        inks.removedOn(), inks);
+                default -> {
+                    final List<Scroll.Run> runs = new ArrayList<>(List.of(new Scroll.Run(number + "   ", inks.dim())));
+                    runs.addAll(Painted.of(some, inks.words(), inks));
+                    scroll.line(runs.toArray(Scroll.Run[]::new));
+                }
             }
-            case GAP -> scroll.line(new Scroll.Run("  ...", inks.dim()));
+            number = NO_NUMBER;
         }
     }
 

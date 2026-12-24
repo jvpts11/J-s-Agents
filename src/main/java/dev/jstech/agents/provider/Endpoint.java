@@ -7,6 +7,7 @@
  */
 package dev.jstech.agents.provider;
 
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -28,6 +29,10 @@ public final class Endpoint {
 
     private static final Set<String> WEB = Set.of("http", "https");
     private static final Set<String> HERE = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
+    private static final Set<String> NEAR = Set.of(".local", ".lan", ".home.arpa", ".internal");
+    /* The newer addresses a network gives out for itself alone: those that begin with fc or fd. */
+    private static final int OWN = 0xFC;
+    private static final int OWN_MASK = 0xFE;
 
     private Endpoint() {
     }
@@ -59,6 +64,16 @@ public final class Endpoint {
         return "http".equalsIgnoreCase(read.getScheme()) && !near(read.getHost());
     }
 
+    /** Whose address it is: its scheme, host and port, without what stands after them; empty for no address. */
+    public static String origin(final String url) {
+        if (problem(url).isPresent()) {
+            return "";
+        }
+        final URI read = URI.create(url.strip());
+        return (read.getScheme() + "://" + read.getHost()).toLowerCase(Locale.ROOT)
+                + (read.getPort() < 0 ? "" : ":" + read.getPort());
+    }
+
     /**
      * The address of {@code service} under the one typed. A provider's address already carries the version of its
      * service or it does not ({@code https://api.example.com/v1} and {@code https://api.example.com} are both what
@@ -80,7 +95,10 @@ public final class Endpoint {
 
     /* On this machine, or at an address of the network it is on: read from the address, never looked up. */
     private static boolean near(final String host) {
-        if (HERE.contains(host.toLowerCase(Locale.ROOT)) || host.endsWith(".local")) {
+        final String name = host.toLowerCase(Locale.ROOT);
+        // A name of one word is looked for on this network alone, as one of the endings kept for such names is.
+        if (HERE.contains(name) || NEAR.stream().anyMatch(name::endsWith)
+                || !name.startsWith("[") && name.indexOf('.') < 0) {
             return true;
         }
         if (!host.matches("[\\d.]+") && !host.startsWith("[")) {
@@ -88,7 +106,8 @@ public final class Endpoint {
         }
         try {
             final InetAddress at = InetAddress.getByName(host);
-            return at.isLoopbackAddress() || at.isSiteLocalAddress() || at.isLinkLocalAddress();
+            return at.isLoopbackAddress() || at.isSiteLocalAddress() || at.isLinkLocalAddress()
+                    || at instanceof Inet6Address && (at.getAddress()[0] & OWN_MASK) == OWN;
         } catch (final UnknownHostException wrong) {
             return false;
         }

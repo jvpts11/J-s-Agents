@@ -49,9 +49,17 @@ public final class AgentSession {
     private String folder;
     @Nullable
     private AgentModel picked;
+    /* The one that answers the question under way, from its first step to its last. */
+    @Nullable
+    private AgentModel answering;
     @Nullable
     private Effort trying;
     private boolean sharing;
+    private boolean loading;
+    private boolean closed;
+    /* Counts up with everything that ends what was begun, so that what comes late of it finds it is over. */
+    private int turn;
+    private boolean coming;
     private Runnable onChange = () -> { };
 
     private static final int TITLE = 40;
@@ -63,9 +71,10 @@ public final class AgentSession {
         this.terminal = terminal;
         this.opened = folder;
         this.folder = folder;
-        this.shelf = new ChatShelf(link, brand);
+        this.shelf = new ChatShelf(link, brand).telling(() -> note(Entry.Noted.Note.NOT_KEPT));
         this.duties = new DutyShelf(link);
-        this.run = fresh();
+        this.run = fresh(folder);
+        Links.opened(this);
     }
 
     /** Called as often as it is drawn: keeps what it knows of the computer up to date. */
@@ -89,6 +98,11 @@ public final class AgentSession {
 
     public AgentRun run() {
         return run;
+    }
+
+    /** Whether something asked is under way, or a conversation kept is still being read: nothing is asked meanwhile. */
+    public boolean busy() {
+        return run.busy() || loading || coming;
     }
 
     public ChatShelf shelf() {
@@ -120,18 +134,22 @@ public final class AgentSession {
         return folder.isEmpty() ? link.standing().map(Standing::home).orElse("/") : folder;
     }
 
-    /** The model that answers: the one picked, or the one that would answer best now. */
+    /**
+     * The model that answers: the one the player picked, now or the last time, and only where they never picked any
+     * the one that would answer best now. One they picked is never left for another by itself: another may cost more,
+     * or go to somebody else.
+     */
     public AgentModel model() {
+        if (answering != null && run.busy()) {
+            return answering;
+        }
         if (picked != null) {
             return picked;
         }
         final Optional<AgentModel> kept = AgentModels.of(shelf.model()).filter(model -> model.brand() == brand);
-        if (kept.isPresent() && link.serving(kept.get()).isPresent()) {
-            return kept.get();
-        }
         final List<AgentModel> all = brand.models().reversed();
-        return best(brand).or(() -> all.stream().filter(model -> link.serving(model).isPresent()).findFirst())
-                .or(() -> kept).orElse(all.get(all.size() / 2));
+        return kept.or(() -> best(brand)).or(() -> all.stream().filter(model -> link.serving(model).isPresent())
+                .findFirst()).orElse(all.get(all.size() / 2));
     }
 
     /* The largest model of that agent that would answer now. */
@@ -140,11 +158,18 @@ public final class AgentSession {
                 .findFirst();
     }
 
-    /** How hard it tries: as the player picked, held to what its model can, or as hard as such a model usually does. */
+    /**
+     * How hard it tries: as the player picked, held to what its model can and to what the server lets where it is the
+     * one that answers, or as hard as such a model usually does.
+     */
     public Effort effort() {
-        final Grade grade = model().grade();
+        final AgentModel model = model();
+        final Grade grade = model.grade();
         final Effort wanted = trying != null ? trying : Effort.of(shelf.effort()).orElse(grade.usual());
-        return wanted.atMost(grade.most());
+        final boolean byServer = Recipient.of(link, model).filter(Recipient::server).isPresent();
+        final Effort most = !byServer ? Effort.MAX : link.standing().flatMap(standing -> Effort.of(standing.most()))
+                .orElse(Effort.MAX);
+        return wanted.atMost(grade.most()).atMost(most);
     }
 
     public void effort(final Effort fresh) {
@@ -154,7 +179,7 @@ public final class AgentSession {
     }
 
     public void model(final AgentModel model) {
-        if (model != model()) {
+        if (model != model() && !run.busy()) {
             run.changedModel();
         }
         picked = model;
@@ -173,28 +198,52 @@ public final class AgentSession {
 
     /** Asks it that, with the screen when it is shared. */
     public void ask(final String words, final List<AgentRun.Attached> attached) {
-        if (run.busy() || words.isBlank() && attached.isEmpty()) {
+        if (busy() || closed || words.isBlank() && attached.isEmpty()) {
             return;
         }
         if (title.isEmpty()) {
             title = titled(words.isBlank() ? attached.getFirst().path() : words);
         }
-        if (sharing) {
-            final AgentRun asked = run;
-            ClientHands.look(link, seen -> asked.ask(words, attached, seen.picture().orElse(null)));
-        } else {
-            run.ask(words, attached, null);
+        final AgentModel now = model();
+        if (answering != null && answering != now) {
+            // What the last one thought is nothing to this one.
+            run.changedModel();
         }
+        answering = now;
+        if (!sharing) {
+            run.ask(words, attached, null);
+            return;
+        }
+        final int mine = turn;
+        coming = true;
+        ClientHands.look(link, seen -> {
+            if (mine == turn) {
+                coming = false;
+                run.ask(words, attached, seen.picture().orElse(null));
+            }
+        });
+    }
+
+    /** Stops whatever it is at, a question still on its way to be asked among it. */
+    public void stop() {
+        turn++;
+        coming = false;
+        run.stop();
     }
 
     /** Begins a conversation, in that project or in none. */
     public void begin(@Nullable final ChatShelf.Project in) {
-        run.stop();
+        stop();
+        loading = false;
         chat = "";
         title = "";
         project = in == null ? "" : in.name();
         folder = in == null ? opened : in.folder();
-        run = fresh();
+        // The folder of a project somebody else may have written is where they say it is: it is asked about first.
+        run = fresh(in == null || in.own() ? folder : "");
+        if (in != null && !in.own()) {
+            note(Entry.Noted.Note.PROJECT_CHANGED);
+        }
         onChange.run();
     }
 
@@ -203,19 +252,33 @@ public final class AgentSession {
         begin(shelf.project(kept.project()).orElse(null));
         chat = kept.id();
         title = kept.title();
-        final AgentRun opening = run;
-        shelf.read(kept, messages -> {
+        loading = true;
+        final int mine = turn;
+        shelf.read(kept, read -> {
             // The player may have opened another one meanwhile.
-            if (opening == run && !run.busy() && run.entries().isEmpty()) {
-                run.from(messages);
-                onChange.run();
+            if (mine != turn) {
+                return;
             }
+            loading = false;
+            run.from(read.messages(), read.own());
+            if (!read.whole()) {
+                // What is there and could not be read stays there: this goes on beside it.
+                chat = "";
+                note(Entry.Noted.Note.NOT_WHOLE);
+            } else if (!read.own()) {
+                chat = "";
+                note(Entry.Noted.Note.NOT_YOURS);
+            }
+            onChange.run();
         });
     }
 
     /** Deletes a conversation kept, and begins another when it is the one open. */
     public void delete(final ChatShelf.Chat kept) {
         if (kept.id().equals(chat)) {
+            // Emptied first: what is still said as it stops is kept nowhere.
+            chat = "";
+            run = fresh(run);
             begin(project().orElse(null));
         }
         shelf.delete(kept);
@@ -223,28 +286,55 @@ public final class AgentSession {
 
     /** Its program is closing: whatever it is at stops. */
     public void close() {
-        run.stop();
+        closed = true;
+        stop();
         onChange = () -> { };
+        Links.closed(this);
     }
 
-    private AgentRun fresh() {
+    /** Who the agent {@code name} of this computer would be answered by, where that is not who answers this one. */
+    public Optional<Recipient> goesTo(final String name) {
+        final Optional<Recipient> theirs = other(name).flatMap(this::best).flatMap(model -> Recipient.of(link, model));
+        return theirs.filter(each -> Recipient.of(link, model()).filter(each::equals).isEmpty());
+    }
+
+    private void note(final Entry.Noted.Note what) {
+        run.note(what);
+        onChange.run();
+    }
+
+    /* Stops that one with nobody told, and begins one as it was given leave for. */
+    private AgentRun fresh(final AgentRun was) {
+        was.heardBy(() -> { }, () -> { });
+        was.stop();
+        return fresh("");
+    }
+
+    private AgentRun fresh(final String readable) {
         final AgentRun[] itself = new AgentRun[1];
         itself[0] = new AgentRun(() -> Prompts.of(model(), terminal, place()), Tools.of(brand, terminal),
-                new ClientBrain(link, this::model), new ClientHands(link, this::folder, this::model, this::effort),
-                new Permissions(folder), () -> Budget.of(model(), effort()), this::colleague)
+                new ClientBrain(link, this::model), new ClientHands(link, this::folder, this::model, this::effort,
+                terminal),
+                new Permissions(readable), () -> Budget.of(model(), effort()), this::colleague)
                 .heardBy(() -> onChange.run(), () -> keep(itself[0]));
-        itself[0].permissions().screen(sharing);
+        final Permissions leave = itself[0].permissions();
+        leave.screen(sharing);
+        leave.near(name -> goesTo(name).isEmpty());
+        leave.known(link.standing().map(Standing::commands).orElse(List.of()));
         return itself[0];
+    }
+
+    private Optional<Brand> other(final String name) {
+        return Arrays.stream(Brand.values()).filter(each -> each != brand && each.id().equalsIgnoreCase(name.strip()))
+                .findFirst();
     }
 
     /* Another agent of this computer, on the largest of its models within reach, with hands that do what its own do. */
     private Optional<IColleagues.Colleague> colleague(final String name) {
-        final Optional<Brand> other = Arrays.stream(Brand.values()).filter(each -> each != brand
-                && each.id().equalsIgnoreCase(name.strip())).findFirst();
-        return other.flatMap(this::best).map(model -> new IColleagues.Colleague(model.brand().shown(),
+        return other(name).flatMap(this::best).map(model -> new IColleagues.Colleague(model.brand().shown(),
                 () -> Prompts.colleague(model, place(), terminal ? brand.terminal() : brand.shown()),
                 Tools.ofColleague(model.brand()), new ClientBrain(link, () -> model),
-                new ClientHands(link, this::folder, () -> model, model.grade()::usual),
+                new ClientHands(link, this::folder, () -> model, model.grade()::usual, terminal),
                 Budget.of(model, model.grade().usual()).ofHelper()));
     }
 
@@ -253,19 +343,25 @@ public final class AgentSession {
         return new Prompts.Place(standing.map(Standing::computer).orElse("a computer"),
                 standing.map(Standing::system).orElse("a system of the game"),
                 standing.map(Standing::programs).orElse(List.of()), folder(),
-                project().map(ChatShelf.Project::instructions).orElse(""));
+                project().filter(ChatShelf.Project::own).map(ChatShelf.Project::instructions).orElse(""));
     }
 
     private void keep(final AgentRun over) {
         final List<Message> messages = over.messages();
         // A question nobody answered is not worth a file.
-        if (over != run || messages.stream().allMatch(message -> message.role() != Role.AGENT)) {
+        if (over != run || closed && chat.isEmpty() && messages.isEmpty()
+                || messages.stream().allMatch(message -> message.role() != Role.AGENT)) {
             return;
         }
         if (chat.isEmpty()) {
             chat = UUID.randomUUID().toString();
         }
-        shelf.keep(chat, title, project, System.currentTimeMillis(), messages);
+        final String under = chat;
+        shelf.keep(chat, title, project, System.currentTimeMillis(), messages, moved -> {
+            if (chat.equals(under)) {
+                chat = moved;
+            }
+        });
     }
 
     private static String titled(final String words) {

@@ -27,6 +27,10 @@ public record Drawing(int width, int height, int[] argb) {
     private static final int WIDE_TALL = 72;
     private static final int SQUARE = 96;
     private static final int MOST_SHAPES = 400;
+    /* A model that loops may write a shape with tens of thousands of corners, each tried against every pixel. */
+    private static final int MOST_NUMBERS = 256;
+    private static final int MOST_SCRIPT = 64_000;
+    private static final int MOST_LINE = 60;
     private static final int OPAQUE = 0xFF << 24;
 
     /** A picture of any size, brought down to the most a paint program of the game takes when it is larger. */
@@ -53,7 +57,7 @@ public record Drawing(int width, int height, int[] argb) {
                 new int[wide ? WIDE * WIDE_TALL : SQUARE * SQUARE]);
         Arrays.fill(out.argb, OPAQUE | 0xFFFFFF);
         int drawn = 0;
-        for (final String line : script.split("[\\n|]")) {
+        for (final String line : lines(script)) {
             if (drawn < MOST_SHAPES && out.shape(line.strip().toLowerCase(Locale.ROOT))) {
                 drawn++;
             }
@@ -61,9 +65,34 @@ public record Drawing(int width, int height, int[] argb) {
         return drawn == 0 ? Optional.empty() : Optional.of(out);
     }
 
+    /** Says which lines of {@code script} drew nothing, for whoever wrote it to put right; empty when all of them did. */
+    public static String missed(final String script, final boolean wide) {
+        final Drawing onto = new Drawing(wide ? WIDE : SQUARE, wide ? WIDE_TALL : SQUARE,
+                new int[wide ? WIDE * WIDE_TALL : SQUARE * SQUARE]);
+        int drawn = 0;
+        int missed = 0;
+        String first = "";
+        for (final String line : lines(script)) {
+            if (drawn < MOST_SHAPES && onto.shape(line.strip().toLowerCase(Locale.ROOT))) {
+                drawn++;
+            } else if (!line.isBlank()) {
+                first = missed++ == 0 ? line.strip() : first;
+            }
+        }
+        return missed == 0 ? "" : missed + " lines of the drawing drew nothing, the first: "
+                + first.substring(0, Math.min(first.length(), MOST_LINE));
+    }
+
+    private static String[] lines(final String script) {
+        return script.substring(0, Math.min(script.length(), MOST_SCRIPT)).split("[\\n|]");
+    }
+
     /* Draws one line's shape; false for a line that names none, which is passed over as a model's slip. */
     private boolean shape(final String line) {
         final String[] words = line.split("[\\s,]+");
+        if (words.length > MOST_NUMBERS) {
+            return false;
+        }
         final List<Integer> at = new ArrayList<>();
         final List<Integer> colours = new ArrayList<>();
         for (int i = 1; i < words.length; i++) {

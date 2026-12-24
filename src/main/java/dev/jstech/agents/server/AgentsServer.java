@@ -7,11 +7,14 @@
  */
 package dev.jstech.agents.server;
 
+import dev.jstech.agents.JsAgents;
 import dev.jstech.agents.book.ProviderBook;
 import dev.jstech.agents.content.AgentsContent;
 import dev.jstech.agents.model.AgentModel;
+import dev.jstech.agents.net.At;
 import dev.jstech.agents.net.DoWork;
 import dev.jstech.agents.net.Standing;
+import dev.jstech.agents.net.WorkDone;
 import dev.jstech.agents.provider.ProviderClient;
 import dev.jstech.agents.server.duty.DutyDesk;
 import dev.jstech.computers.api.ai.LanguageModels;
@@ -20,8 +23,9 @@ import dev.jstech.computers.api.machine.ComputerFolder;
 import dev.jstech.computers.api.machine.IComputer;
 import dev.jstech.computers.api.network.INetwork;
 import dev.jstech.computers.api.network.Networks;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.resources.ResourceLocation;
@@ -29,26 +33,39 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.jetbrains.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Everything the agents need of the server while it runs: the turns, the work on the computers and its own keys. */
 public final class AgentsServer {
 
     private final MinecraftServer server;
-    private final ProviderBook book = new ProviderBook(FMLPaths.CONFIGDIR.get(), ProviderBook.Side.SERVER);
-    private final QuestionLimit limit = new QuestionLimit(book::questionsAnHour);
+    private final ProviderBook book = ProviderBook.ofServer(FMLPaths.CONFIGDIR.get());
+    private final QuestionLimit limit = new QuestionLimit(book::questionsAnHour, book::tokensAnHour,
+            book::allTokensAnHour, AgentsServer::clock);
+    private final ProviderClient client = new ProviderClient(ProviderClient.Patience.USUAL);
     private final TurnDesk turns;
     private final WorkDesk work = new WorkDesk();
     private final RelayDesk relay;
     private final DutyDesk duties;
+    private boolean closed;
 
+    private static final Logger LOGGER = LoggerFactory.getLogger("J's Agents");
+    @Nullable
     private static AgentsServer running;
+    private static final long NANOS = 1_000_000L;
+    private static final ResourceLocation WINDOW = JsAgents.id("agents");
+    /* A prompt answers only while nothing is wrong with its computer; what it knows is asked of nobody in particular. */
+    private static final UUID NOBODY = new UUID(0L, 0L);
+    private static final String ANOTHER = "This computer's screen shows another one of its rack now. Turn it back to go"
+            + " on with this one.";
 
     private AgentsServer(final MinecraftServer server) {
         this.server = server;
         this.turns = new TurnDesk(server);
-        final ProviderClient client = new ProviderClient(ProviderClient.Patience.USUAL);
-        this.relay = new RelayDesk(server, book, limit, turns, client);
-        this.duties = new DutyDesk(server, book, limit, client, work);
+        this.relay = new RelayDesk(this);
+        this.duties = new DutyDesk(this);
         this.book.load();
     }
 
@@ -56,21 +73,43 @@ public final class AgentsServer {
         running = new AgentsServer(server);
     }
 
-    /** Lets go of everything as the server goes. */
+    /** Lets go of everything as the server goes, before its world is saved. */
     public static void stop() {
-        if (running != null) {
-            running.relay.close();
-            running.duties.close();
+        final AgentsServer was = running;
+        if (was != null) {
             running = null;
+            was.closed = true;
+            was.relay.close();
+            was.duties.close();
         }
     }
 
     public static void tick() {
         if (running != null) {
-            running.turns.tick();
-            running.work.tick();
-            running.relay.tick();
-            running.duties.tick();
+            guarded(() -> {
+                final boolean runs = running.server.tickRateManager().runsNormally();
+                running.turns.tick();
+                running.work.tick(running.server, runs);
+                running.relay.tick();
+                running.duties.tick(runs);
+            });
+        }
+    }
+
+    /**
+     * Does that, and lets the world go on without the agents where it breaks: what broke may be kept with the world,
+     * and would stop the server again every time it starts. They are back the next time it does.
+     */
+    public static void guarded(final Runnable what) {
+        try {
+            what.run();
+        } catch (final RuntimeException | LinkageError | StackOverflowError broken) {
+            LOGGER.error("the agents are off until the server starts again: something broke in them", broken);
+            try {
+                stop();
+            } catch (final RuntimeException | LinkageError more) {
+                LOGGER.error("and so did what was to stop them", more);
+            }
         }
     }
 
@@ -88,6 +127,29 @@ public final class AgentsServer {
         return Optional.ofNullable(running);
     }
 
+    /** The time in milliseconds, of the one clock every limit here is held to: it never goes back. */
+    public static long clock() {
+        return System.nanoTime() / NANOS;
+    }
+
+    /**
+     * Has {@code then} done on the server's thread, for what a provider's thread hears. Once the server is going it is
+     * dropped: what would be done then would be done on that other thread, in the middle of the world being saved.
+     */
+    public void later(final Runnable then) {
+        if (!closed && !server.isStopped()) {
+            server.execute(() -> {
+                if (!closed) {
+                    then.run();
+                }
+            });
+        }
+    }
+
+    public MinecraftServer server() {
+        return server;
+    }
+
     public TurnDesk turns() {
         return turns;
     }
@@ -101,15 +163,6 @@ public final class AgentsServer {
         return duties;
     }
 
-    /** Does what a player's agent asks of the computer they are at. */
-    public void does(final ServerPlayer player, final IComputer computer, final DoWork asked) {
-        if (asked.known() != null && asked.known().ofDuties()) {
-            duties.does(player, computer, asked, done -> PacketDistributor.sendToPlayer(player, done));
-        } else {
-            work.does(player, computer, asked);
-        }
-    }
-
     public RelayDesk relay() {
         return relay;
     }
@@ -117,6 +170,27 @@ public final class AgentsServer {
     /** The server's own providers. */
     public ProviderBook book() {
         return book;
+    }
+
+    /** How much is asked with them. */
+    public QuestionLimit limit() {
+        return limit;
+    }
+
+    /** What asks them. */
+    public ProviderClient client() {
+        return client;
+    }
+
+    /** Does what a player's agent asks of the computer they are at. */
+    public void does(final ServerPlayer player, final IComputer computer, final DoWork asked) {
+        if (!asked.at().is(computer)) {
+            PacketDistributor.sendToPlayer(player, new WorkDone(asked.id(), false, ANOTHER));
+        } else if (asked.known() != null && asked.known().ofDuties()) {
+            duties.does(player, computer, asked, done -> PacketDistributor.sendToPlayer(player, done));
+        } else {
+            work.does(player, computer, asked);
+        }
     }
 
     /** Lets go of every turn of that player's but these. */
@@ -131,19 +205,24 @@ public final class AgentsServer {
             return;
         }
         final Optional<INetwork> network = Networks.of(computer);
-        final List<Standing.Served> served = new ArrayList<>();
-        network.ifPresent(on -> LanguageModels.loaded(on).forEach(loaded -> served(loaded).ifPresent(served::add)));
-        PacketDistributor.sendToPlayer(player, new Standing(computer.address(), computer.name(),
+        PacketDistributor.sendToPlayer(player, new Standing(At.of(computer), computer.name(),
                 computer.system().map(system -> system.displayName()).orElse(""), computer.programs().stream()
-                .map(ResourceLocation::getPath).distinct().sorted().limit(Standing.PROGRAMS).toList(), List.of(
+                .map(ResourceLocation::getPath).distinct().sorted().toList(),
+                computer.promptFor(WINDOW, NOBODY).commands(), List.of(
                 computer.files().folder(ComputerFolder.HOME), computer.files().folder(ComputerFolder.DOCUMENTS),
-                computer.files().folder(ComputerFolder.PICTURES)), network.isPresent(), served,
-                limit.left(player.getUUID(), server.getNextTickTime() / 1_000_000L)));
+                computer.files().folder(ComputerFolder.PICTURES)), network.isPresent(),
+                network.map(this::served).orElse(List.of()), limit.left(player.getUUID()), book.mostEffort().id()));
     }
 
-    private Optional<Standing.Served> served(final LoadedLanguageModel loaded) {
-        final Optional<AgentModel> model = AgentsContent.model(loaded.model().id());
-        return model.map(each -> new Standing.Served(each.id(), loaded.computer().name(), loaded.window(),
-                loaded.roomFor(), book.of(each).ready()));
+    /* Each model once, where there is the most room for it: that is where a turn is taken. */
+    private List<Standing.Served> served(final INetwork network) {
+        final Map<AgentModel, LoadedLanguageModel> best = new LinkedHashMap<>();
+        for (final LoadedLanguageModel loaded : LanguageModels.loaded(network)) {
+            AgentsContent.model(loaded.model().id()).ifPresent(model -> best.merge(model, loaded,
+                    (one, other) -> other.roomFor() > one.roomFor() ? other : one));
+        }
+        return best.entrySet().stream().map(each -> new Standing.Served(each.getKey().id(),
+                each.getValue().computer().name(), each.getValue().window(), each.getValue().roomFor(),
+                book.of(each.getKey()).ready())).toList();
     }
 }

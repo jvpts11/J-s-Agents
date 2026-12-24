@@ -20,6 +20,8 @@ final class Fold {
     private String of = "";
     /* None while only its first lines are shown, else which page of it is. */
     private int page;
+    /* The last page of the whole that stood here; they come one after another, so every one before it did too. */
+    private int read;
 
     private static final int PAGE = 11;
     private static final int PAD = 4;
@@ -37,6 +39,7 @@ final class Fold {
               final int few, final int ground, final int ink) {
         final List<String> seen = seen(text, pen, w, few);
         final int pages = pages(text, pen, w, few);
+        read = Math.max(read, page);
         final int tall = seen.size() * Pen.SMALL_LINE + PAD;
         pen.fill(x, y, w, tall, ground);
         for (int i = 0; i < seen.size(); i++) {
@@ -50,10 +53,16 @@ final class Fold {
         }
     }
 
+    /** Whether all of it stood here by now: its first lines were the whole, or every page was turned. */
+    boolean read(final String text, final Pen pen, final int w, final int few) {
+        return text.equals(of) && read >= pages(text, pen, w, few);
+    }
+
     private List<String> seen(final String text, final Pen pen, final int w, final int few) {
         if (!text.equals(of)) {
             of = text;
             page = 0;
+            read = 0;
         }
         final int room = w - 2 * PAD;
         if (page == 0) {

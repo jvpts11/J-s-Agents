@@ -12,7 +12,6 @@ import dev.jstech.agents.client.DutyTexts;
 import dev.jstech.agents.client.StartTexts;
 import dev.jstech.agents.client.link.AgentSession;
 import dev.jstech.agents.client.link.ChatShelf;
-import dev.jstech.agents.client.link.Links;
 import dev.jstech.agents.model.Brand;
 import dev.jstech.agents.net.DoWork;
 import dev.jstech.agents.run.AgentRun;
@@ -23,6 +22,7 @@ import dev.jstech.computers.host.IHostAddress;
 import dev.jstech.core.api.client.ISkin;
 import java.util.List;
 import java.util.Optional;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -52,10 +52,13 @@ public final class AgentWindow extends DesktopProgram {
     private Page page = Page.CHAT;
     private boolean choosing;
     private boolean told;
+    private boolean asked;
     private WindowLayout layout = new WindowLayout(1, 1, false);
 
     private static final int WIDTH = 458;
     private static final int HEIGHT = 238;
+    private static final int LEAST_WIDTH = 230;
+    private static final int LEAST_HEIGHT = 170;
     private static final int STRIP = 13;
     private static final int STATUS = 13;
     private static final int METER = 60;
@@ -103,11 +106,42 @@ public final class AgentWindow extends DesktopProgram {
         return true;
     }
 
+    /** Room for a whole question over the box to write in: nothing is agreed to that is not seen. */
+    @Override
+    public int leastWidth() {
+        return LEAST_WIDTH;
+    }
+
+    @Override
+    public int leastHeight() {
+        return LEAST_HEIGHT;
+    }
+
+    @Override
+    public boolean takesTyping() {
+        return page != Page.LIBRARY && page != Page.DUTIES;
+    }
+
+    @Override
+    public boolean wantsEscape() {
+        return picker.isOpen() || choosing || page == Page.PROJECT || session.busy();
+    }
+
     @Override
     public void draw(final GuiGraphics graphics, final Font font, final ISkin skin, final int x, final int y,
                      final int width, final int height, final int mouseX, final int mouseY) {
         session.tick();
-        tell();
+        if (!told) {
+            // The first time an agent is opened, before anything leaves the game, the player is told what will.
+            told = true;
+            FirstRunScreen.before(brand, session);
+        }
+        final boolean asks = session.run().wanted().isPresent();
+        if (asks && !asked && (page == Page.LIBRARY || page == Page.DUTIES)) {
+            // It waits for a yes, which stands in the chat.
+            page = Page.CHAT;
+        }
+        asked = asks;
         pen.begin(graphics, font, mouseX, mouseY);
         final WindowLook.Colours c = WindowLook.of(brand);
         layout = new WindowLayout(width, height, session.project().isPresent() && page != Page.PROJECT);
@@ -140,15 +174,20 @@ public final class AgentWindow extends DesktopProgram {
 
     @Override
     public void mouseClicked(final double mouseX, final double mouseY, final int button) {
-        final boolean was = choosing;
-        if (!pen.click(mouseX, mouseY) && was) {
-            choosing = false;
+        if (button != 0) {
+            return;
         }
+        // Whatever is clicked beside the list of models, or on it, is done with it.
+        final boolean was = choosing;
+        pen.click(mouseX, mouseY);
+        choosing = choosing && !was;
     }
 
     @Override
     public boolean mouseScrolled(final double delta) {
-        if (picker.isOpen()) {
+        if (side.over(pen)) {
+            side.scroll(delta > 0 ? -1 : 1);
+        } else if (picker.isOpen()) {
             picker.scroll(delta > 0 ? -1 : 1);
         } else if (page == Page.LIBRARY) {
             library.scroll(delta > 0 ? -1 : 1);
@@ -165,15 +204,21 @@ public final class AgentWindow extends DesktopProgram {
         if (key == GLFW.GLFW_KEY_ESCAPE) {
             return escape();
         }
+        // While there is a box to write in every key is this window's: a letter is no shortcut of another mod's.
         if (page == Page.PROJECT) {
-            return projects.key(key, modifiers);
+            projects.key(key, modifiers);
+            return true;
+        }
+        if (page == Page.LIBRARY || page == Page.DUTIES) {
+            return false;
         }
         final boolean enter = key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER;
         if (enter && (modifiers & GLFW.GLFW_MOD_SHIFT) == 0) {
             send();
-            return true;
+        } else {
+            composer.input().key(key, modifiers);
         }
-        return composer.input().key(key, modifiers);
+        return true;
     }
 
     @Override
@@ -212,11 +257,11 @@ public final class AgentWindow extends DesktopProgram {
         if (wanted.isPresent()) {
             // What is written while the agent waits for a yes is what it is told instead of one.
             if (!input.editor().isEmpty()) {
-                wanted.get().answer(Wanted.Reply.NO, input.editor().take());
+                wanted.get().answer(Wanted.Reply.NO, input.editor().take(), Util.getNanos());
             }
             return;
         }
-        if (session.run().busy() || !composer.ready()) {
+        if (session.busy() || !composer.ready()) {
             return;
         }
         final String words = input.editor().take();
@@ -243,11 +288,16 @@ public final class AgentWindow extends DesktopProgram {
 
     void show(final Page other) {
         page = other;
+        choosing = false;
+        if (other == Page.LIBRARY) {
+            pictures.again();
+        }
     }
 
     /** Has the player write a project down, a new one when there is none. */
     void write(@Nullable final ChatShelf.Project project) {
         projects.write(project);
+        choosing = false;
         page = Page.PROJECT;
     }
 
@@ -275,17 +325,8 @@ public final class AgentWindow extends DesktopProgram {
         composer.attached().clear();
         conversation.clear();
         projects.changed();
+        choosing = false;
         page = fresh;
-    }
-
-    /* The first time an agent is opened, before anything leaves the game, the player is told what will. */
-    private void tell() {
-        if (!told) {
-            told = true;
-            if (!Links.book().accepted()) {
-                Minecraft.getInstance().execute(() -> FirstRunScreen.open(brand, session.link()));
-            }
-        }
     }
 
     private boolean escape() {
@@ -295,8 +336,8 @@ public final class AgentWindow extends DesktopProgram {
             choosing = false;
         } else if (page == Page.PROJECT) {
             page = Page.CHAT;
-        } else if (session.run().busy()) {
-            session.run().stop();
+        } else if (session.busy()) {
+            session.stop();
         } else {
             return false;
         }
@@ -306,8 +347,11 @@ public final class AgentWindow extends DesktopProgram {
     private void attach(final String path) {
         session.link().work(DoWork.Kind.READ, path, "", null, done -> {
             if (done.ok()) {
+                picker.close();
                 composer.attached().removeIf(file -> file.path().equals(path));
                 composer.attached().add(new AgentRun.Attached(path, done.text()));
+            } else {
+                picker.says(done.text());
             }
         });
     }
@@ -379,7 +423,11 @@ public final class AgentWindow extends DesktopProgram {
         final long used = session.run().used();
         final String words = AgentTexts.say(AgentTexts.CONTEXT, Tokens.shown(used), Tokens.shown(window));
         final int full = Math.clamp(METER * used / window, 1, METER);
-        pen.smallTo(words, right, y, c.dim());
+        // What the conversation cost so far, as its providers count it, where the player points at how full it is.
+        final AgentRun.Spent spent = session.run().spent();
+        final boolean over = pen.over(right - METER - 4, y - 2, METER + 6, 16) && spent.asks() > 0;
+        pen.smallTo(over ? AgentTexts.say(AgentTexts.SPENT, spent.asks(), Tokens.shown(spent.tokens())) : words, right,
+                y, c.dim());
         pen.fill(right - METER, y + 9, METER, 3, c.edge());
         pen.glowDeep(right - METER, y + 9, full, 3, c);
         return right - Math.max(METER, pen.smallWidth(words));
@@ -402,7 +450,7 @@ public final class AgentWindow extends DesktopProgram {
             strip(c, x + layout.side(), top - 1, layout.width() - layout.side() - layout.panel());
             top += STRIP;
         }
-        if (session.entries().isEmpty() && !session.run().busy()) {
+        if (session.entries().isEmpty() && !session.busy()) {
             final int wide = Math.min(WindowLayout.HOME, w);
             home.draw(pen, c, left, top, w, y + layout.height() - top - 8, composer.tall(pen, wide, lines),
                     (atX, atY, atW) -> composer.draw(pen, c, atX, atY, atW, lines, page));
@@ -410,16 +458,19 @@ public final class AgentWindow extends DesktopProgram {
         }
         final Optional<Wanted> wanted = session.run().wanted();
         final int boxY = y + layout.inputY(composer.tall(pen, w, lines));
-        final int asked = wanted.map(want -> asking.tall(want, pen, w) + 6).orElse(0);
-        final int status = wanted.isEmpty() && session.run().busy() ? STATUS : 0;
-        final int end = boxY - 6 - asked - status;
+        // The card stands between the head and the box; where it takes more than that, it stands over the box.
+        final int room = boxY - 6 - top - 2;
+        final int card = wanted.map(want -> asking.tall(want, pen, w, room)).orElse(0);
+        final int cardY = Math.max(top + 2, boxY - 6 - card);
+        final int status = wanted.isEmpty() && session.busy() ? STATUS : 0;
+        final int end = (card > 0 ? cardY : boxY) - 6 - status;
         conversation.draw(pen, c, left, top + 6, w, Math.max(10, end - top - 6));
         if (status > 0) {
             pen.beat(left, end + 6, c);
             pen.words(pen.cut(doing(), w - 20), left + 18, end + 3, c.dim());
         }
-        wanted.ifPresent(want -> asking.draw(want, pen, c, left, boxY - asked, w));
         composer.draw(pen, c, left, boxY, w, lines, page);
+        wanted.ifPresent(want -> pen.above(() -> asking.draw(want, pen, c, left, cardY, w, room)));
     }
 
     /* While the screen is shared it is told over everything, with the way to stop. */

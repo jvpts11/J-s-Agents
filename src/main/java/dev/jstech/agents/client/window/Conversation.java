@@ -34,6 +34,7 @@ final class Conversation {
     private int up;
     private int room;
     private int tall;
+    private int across;
 
     private static final int GAP = 8;
     /* Between one step and the next, which a line joins. */
@@ -96,6 +97,9 @@ final class Conversation {
             all.add(one);
             sum += one.height() == 0 ? 0 : one.height() + one.gap();
         }
+        // Who turned up to read stays where they read while more is written under it.
+        up += up > 0 && w == across ? Math.max(0, sum - tall) : 0;
+        across = w;
         tall = sum;
         room = h;
         up = Math.min(up, Math.max(0, tall - room));

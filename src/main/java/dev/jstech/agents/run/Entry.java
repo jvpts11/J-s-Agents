@@ -76,6 +76,12 @@ public abstract sealed class Entry {
         private Diff diff;
         private State state;
         private String outcome = "";
+        /* Counted once, as it comes: it may be a whole file, and what shows it asks again at every frame. */
+        private long lines;
+        private long filled;
+        private List<String> last = List.of();
+
+        private static final int LAST = 12;
 
         /** How far it got. */
         public enum State {
@@ -104,6 +110,9 @@ public abstract sealed class Entry {
         void came(final State fresh, final String what) {
             state = fresh;
             outcome = what;
+            lines = what.lines().count();
+            filled = what.lines().filter(line -> !line.isBlank()).count();
+            last = what.lines().skip(Math.max(0L, lines - LAST)).toList();
         }
 
         public Act act() {
@@ -117,6 +126,21 @@ public abstract sealed class Entry {
         /** What it gave, or why it was not done; empty until it is over. */
         public String outcome() {
             return outcome;
+        }
+
+        /** How many lines that is. */
+        public long lines() {
+            return lines;
+        }
+
+        /** How many of them say anything. */
+        public long filled() {
+            return filled;
+        }
+
+        /** The last of them, no more than {@code most}: of a command they are the ones that say how it went. */
+        public List<String> last(final int most) {
+            return last.subList(Math.max(0, last.size() - most), last.size());
         }
 
         /** What it changes in its file; none for what changes no file, and in a conversation read from the disk. */
@@ -271,7 +295,15 @@ public abstract sealed class Entry {
             /** It answered with nothing. */
             SILENT,
             /** It took more steps than one question is given. */
-            TOO_MANY_STEPS
+            TOO_MANY_STEPS,
+            /** The computer did not take the conversation: it is tried again, its disk being full for one. */
+            NOT_KEPT,
+            /** Part of the conversation could not be read, so it goes on as another one beside what is there. */
+            NOT_WHOLE,
+            /** Somebody else may have changed the conversation, so it is given to the agent as a text and no more. */
+            NOT_YOURS,
+            /** Somebody else may have changed the project, so what it says is left out until the player saves it. */
+            PROJECT_CHANGED
         }
 
         Noted(final Note note) {

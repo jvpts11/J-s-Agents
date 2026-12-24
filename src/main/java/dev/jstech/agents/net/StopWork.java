@@ -8,17 +8,30 @@
 package dev.jstech.agents.net;
 
 import dev.jstech.agents.JsAgents;
-import dev.jstech.computers.host.IHostAddress;
+import java.util.List;
 import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 
-/** The player stopped an agent: whatever it has under way on that computer stops too. */
-public record StopWork(IHostAddress host) implements CustomPacketPayload {
+/**
+ * An agent of a player's was stopped: what it has under way on any computer is stopped, and what other agents of the
+ * same player do goes on. It is heard wherever the player is, since a command goes on after they leave its computer.
+ *
+ * @param ids the numbers of what is stopped, as {@link DoWork} gave them
+ */
+public record StopWork(List<Integer> ids) implements CustomPacketPayload {
+
+    /** The most one message stops, far more than one agent has under way. */
+    public static final int MOST = 64;
 
     public static final Type<StopWork> TYPE = new Type<>(JsAgents.id("stop_work"));
     public static final StreamCodec<RegistryFriendlyByteBuf, StopWork> CODEC = StreamCodec.composite(
-            IHostAddress.STREAM_CODEC, StopWork::host, StopWork::new);
+            ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list(MOST)), StopWork::ids, StopWork::new);
+
+    public StopWork {
+        ids = List.copyOf(ids.subList(0, Math.min(ids.size(), MOST)));
+    }
 
     @Override
     public Type<StopWork> type() {

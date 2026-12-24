@@ -20,15 +20,21 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * An agent wants to be answered once by a model of its computer's network, and to hold that machine's tokens
  * meanwhile. Answered with {@link TurnStands}, more than once when it has to wait.
  *
+ * @param at    the computer the agent is open on
  * @param turn  the name the player's game gives this answer
  * @param model which model, by its id
  */
-public record TakeTurn(IHostAddress host, UUID turn, String model) implements CustomPacketPayload {
+public record TakeTurn(At at, UUID turn, String model) implements CustomPacketPayload {
 
     public static final Type<TakeTurn> TYPE = new Type<>(JsAgents.id("take_turn"));
     public static final StreamCodec<RegistryFriendlyByteBuf, TakeTurn> CODEC = StreamCodec.composite(
-            IHostAddress.STREAM_CODEC, TakeTurn::host, UUIDUtil.STREAM_CODEC, TakeTurn::turn,
-            ByteBufCodecs.stringUtf8(Standing.NAME), TakeTurn::model, TakeTurn::new);
+            At.CODEC, TakeTurn::at, UUIDUtil.STREAM_CODEC, TakeTurn::turn, ByteBufCodecs.stringUtf8(Standing.NAME),
+            TakeTurn::model, TakeTurn::new);
+
+    /** Where the computer is found. */
+    public IHostAddress host() {
+        return at.host();
+    }
 
     @Override
     public Type<TakeTurn> type() {

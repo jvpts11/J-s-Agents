@@ -36,17 +36,17 @@ versionRange = "${minecraft_version_range}"
 ordering = "NONE"
 side = "BOTH"
 
-# J's Computers and J's Core, from the version whose public API the add-on is written against.
+# J's Computers and J's Core, of the line of releases whose public API the add-on is written against.
 [[dependencies.${mod_id}]]
 modId = "jscore"
 type = "required"
-versionRange = "[${jstech_version},)"
+versionRange = "${jstech_version_range}"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "jsc"
 type = "required"
-versionRange = "[${jstech_version},)"
+versionRange = "${jstech_version_range}"
 ordering = "AFTER"
 side = "BOTH"

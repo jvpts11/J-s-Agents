@@ -8,7 +8,9 @@
 package dev.jstech.agents.client.window;
 
 import com.mojang.math.Axis;
+import dev.jstech.agents.text.Plain;
 import dev.jstech.agents.text.Wrap;
+import dev.jstech.core.client.gui.component.Draw;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -41,6 +43,8 @@ final class Pen {
     /** How tall a button is. */
     static final int BUTTON = 14;
     private static final float SMALL = 0.75F;
+    /* How much of a button is seen that takes no clicks yet. */
+    private static final float WAITING = 0.45F;
     private static final int BEAT = 280;
     private static final String DOTS = "..";
 
@@ -97,7 +101,7 @@ final class Pen {
 
     void words(final String text, final int x, final int y, final int ink) {
         see(text, x, y, width(text));
-        graphics.drawString(font, text, x, y, ink, false);
+        graphics.drawString(font, Plain.visible(text), x, y, ink, false);
     }
 
     /** Words that end there. */
@@ -111,13 +115,13 @@ final class Pen {
 
     /** Words larger than the others. */
     void large(final String text, final int x, final int y, final int ink, final float scale) {
-        scaled(Component.literal(text), x, y, ink, scale);
+        scaled(Component.literal(Plain.visible(text)), x, y, ink, scale);
         see(text, x, y, (int) (width(text) * scale));
     }
 
     /** Words at three quarters of the others' size. */
     void small(final String text, final int x, final int y, final int ink) {
-        scaled(Component.literal(text), x, y, ink, SMALL);
+        scaled(Component.literal(Plain.visible(text)), x, y, ink, SMALL);
         see(text, x, y, smallWidth(text));
     }
 
@@ -162,8 +166,9 @@ final class Pen {
         see(text, x, y, (int) (width(text) * scale));
     }
 
+    /* As it is drawn: nothing on a window hides, so what a letter would do to the others is written out. */
     int width(final String text) {
-        return font.width(text);
+        return font.width(Plain.visible(text));
     }
 
     /** As much of it as fits in that width in small words. */
@@ -176,22 +181,22 @@ final class Pen {
         if (width(text) <= width) {
             return text;
         }
-        return font.plainSubstrByWidth(text, Math.max(0, width - width(DOTS))).stripTrailing() + DOTS;
+        return font.plainSubstrByWidth(Plain.visible(text), Math.max(0, width - width(DOTS))).stripTrailing() + DOTS;
     }
 
     /** As much of a path's end as fits: the file's own name is what tells it from the others. */
     String cutStart(final String text, final int width) {
         return width(text) <= width ? text
-                : DOTS + font.plainSubstrByWidth(text, Math.max(0, width - width(DOTS)), true);
+                : DOTS + font.plainSubstrByWidth(Plain.visible(text), Math.max(0, width - width(DOTS)), true);
     }
 
     List<String> wrap(final String text, final int width) {
-        return Wrap.lines(text, width, this::width);
+        return Wrap.lines(Plain.visible(text), width, font::width);
     }
 
     /** The first lines of it in small words, no more than {@code most}, two dots after what does not fit them. */
     List<String> wrapSmall(final String text, final int width, final int most) {
-        final List<String> all = Wrap.lines(text, (int) (width / SMALL), this::width);
+        final List<String> all = Wrap.lines(Plain.visible(text), (int) (width / SMALL), font::width);
         if (all.size() <= most) {
             return all;
         }
@@ -249,6 +254,18 @@ final class Pen {
         return w;
     }
 
+    /** A button that answers a question; how wide it came out. Until it is {@code ready} it is dim and takes nothing. */
+    int answer(final String words, final int x, final int y, final WindowLook.Colours c, final boolean main,
+               final boolean ready, final Runnable then) {
+        if (ready) {
+            return button(words, x, y, c, main, then);
+        }
+        final int w = width(words) + 12;
+        box(x, y, w, BUTTON, c.field(), c.fieldEdge());
+        words(words, x + 6, y + 3, FastColor.ARGB32.lerp(WAITING, c.field(), c.ink()));
+        return w;
+    }
+
     /** A button of that width, with a picture before its words. */
     void button(final Icon icon, final String words, final int x, final int y, final int w,
                 final WindowLook.Colours c, final boolean main, final Runnable then) {
@@ -270,9 +287,10 @@ final class Pen {
     void between(final int x, final int from, final int w, final int to, final Runnable what) {
         top = from;
         bottom = to;
-        graphics.enableScissor(x, from, x + w, to);
+        // Where the desktop is drawn on the glass, and at what size, is in the pose; what is cut has to be cut there.
+        Draw.pushScissor(graphics, x, from, x + w, to);
         what.run();
-        graphics.disableScissor();
+        Draw.popScissor(graphics);
         top = Integer.MIN_VALUE;
         bottom = Integer.MAX_VALUE;
     }
@@ -325,7 +343,7 @@ final class Pen {
     }
 
     private static Component strong(final String text) {
-        return Component.literal(text).withStyle(ChatFormatting.BOLD);
+        return Component.literal(Plain.visible(text)).withStyle(ChatFormatting.BOLD);
     }
 
     /* The colour of the agent's fade that far along it. */

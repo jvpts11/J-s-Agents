@@ -17,6 +17,9 @@ import java.util.Objects;
  */
 public sealed interface Act {
 
+    /** The most letters a file is written or changed with at once: a little over what a file of a computer holds. */
+    int MOST_TEXT = 33_000;
+
     /** Lists a folder. */
     record ListFiles(String path) implements Act {
     }
@@ -51,8 +54,12 @@ public sealed interface Act {
     record SeeScreen() implements Act {
     }
 
-    /** Makes a picture. */
-    record MakePicture(String name, String words, boolean wide, String drawing) implements Act {
+    /**
+     * Makes a picture.
+     *
+     * @param paid whether a provider's model of pictures makes it, which is paid for; known only where it is done
+     */
+    record MakePicture(String name, String words, boolean wide, String drawing, boolean paid) implements Act {
     }
 
     /** Lays a plan before the player, for them to take or not. */

@@ -42,14 +42,20 @@ public record Failure(Kind kind, String detail) {
         TOO_SLOW,
         /** The provider would not take the request as it is. */
         REFUSED,
+        /** The address is not encrypted, so the key was not sent to it: anybody on its way could have read it. */
+        IN_THE_CLEAR,
         /** The player stopped it. */
         STOPPED,
         /** The player was not told yet what leaves the game, or said no to it. */
         NOT_ACCEPTED,
         /** No machine of the computer's network has the model loaded. */
         NOT_SERVED,
+        /** The machines that have the model loaded are too slow for one answer of it. */
+        MACHINE_TOO_SLOW,
         /** The machine that served the model went off, or let it go. */
         LOST,
+        /** The player's own provider for the model has no whole address, or no model named: it is not passed over. */
+        HALF_SET,
         /** Neither the player nor the server has a provider for the model. */
         NO_PROVIDER,
         /** The player asked all the questions the server's keys give them this hour. */

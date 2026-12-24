@@ -14,7 +14,6 @@ import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.client.DutyTexts;
 import dev.jstech.agents.client.link.AgentSession;
 import dev.jstech.agents.client.link.ChatShelf;
-import dev.jstech.agents.client.link.Links;
 import dev.jstech.agents.client.window.FirstRunScreen;
 import dev.jstech.agents.client.window.ProvidersScreen;
 import dev.jstech.agents.model.AgentModel;
@@ -31,6 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 import org.lwjgl.glfw.GLFW;
@@ -55,9 +55,16 @@ public final class CodeTerminal extends TerminalProgram {
     private Wanted instead;
     private CodeView view;
     private int recalled;
-    private boolean leaving;
+    /* What was being written when a question or an older line took its place. */
+    private String draft = "";
+    /* When Ctrl+C was last heard, held down among it, and when it was pressed with nothing left to stop. */
+    private long interruptedAt;
+    private long leavingAt;
 
     private static final int MOST_MENU = 9;
+    /* A key held repeats faster than this, and a second press later than that is a first one again. */
+    private static final long HELD = 150L;
+    private static final long TWICE = 2_000L;
 
     public CodeTerminal(final Brand brand) {
         this.brand = brand;
@@ -65,16 +72,18 @@ public final class CodeTerminal extends TerminalProgram {
 
     @Override
     public void opened(final ITerminal terminal) {
-        final Opening told = Opening.of(terminal.argument());
+        final Opening told = Opening.of(terminal);
         folder = told.folder();
-        waiting = told.request();
+        if (told.typed()) {
+            waiting = told.request();
+        } else {
+            // Not the words the player typed: they stand on the line, and only a key of theirs asks them.
+            line.set(told.request().replace('\n', ' '));
+        }
         session = new AgentSession(terminal.computer(), brand, true, folder);
         told.effort().ifPresent(session::effort);
         view = new CodeView(session);
-        session.sharing(brand == Brand.ORION);
-        if (!Links.book().accepted()) {
-            Minecraft.getInstance().execute(() -> FirstRunScreen.open(brand, session.link()));
-        }
+        FirstRunScreen.before(brand, session);
     }
 
     @Override
@@ -95,7 +104,10 @@ public final class CodeTerminal extends TerminalProgram {
             interrupt(terminal);
             return true;
         }
-        leaving = false;
+        if (Keys.modifies(key)) {
+            return true;
+        }
+        leavingAt = 0L;
         if (Keys.control(key, modifiers, GLFW.GLFW_KEY_D) && line.isEmpty()) {
             leave(terminal);
             return true;
@@ -107,7 +119,7 @@ public final class CodeTerminal extends TerminalProgram {
             return true;
         }
         if (key == GLFW.GLFW_KEY_PAGE_UP || key == GLFW.GLFW_KEY_PAGE_DOWN) {
-            view.turn(key == GLFW.GLFW_KEY_PAGE_UP ? terminal.rows() / 2 : -terminal.rows() / 2);
+            view.page(key == GLFW.GLFW_KEY_PAGE_UP ? 1 : -1);
             return true;
         }
         if (menu != null) {
@@ -121,14 +133,17 @@ public final class CodeTerminal extends TerminalProgram {
             recall(key == GLFW.GLFW_KEY_UP ? 1 : -1);
             return true;
         }
-        return Keys.edit(line, key, modifiers);
+        return Keys.edit(line, key, modifiers, out -> aside = out == 0 ? List.of()
+                : List.of(AgentTexts.say(TerminalTexts.LEFT_OUT, out)));
     }
 
     @Override
     public boolean charTyped(final ITerminal terminal, final char typed) {
         if (menu != null) {
-            if (typed >= '1' && typed <= '9') {
+            if (typed >= '1' && typed <= '9' && counts()) {
                 menu.pick(typed - '0');
+            } else {
+                stir();
             }
             return true;
         }
@@ -156,7 +171,8 @@ public final class CodeTerminal extends TerminalProgram {
 
     /* What the command was given to do begins once the computer has said how it stands. */
     private void begin() {
-        if (!waiting.isEmpty() && session.link().standing().isPresent()) {
+        // Held while the player reads what leaves the game, or sets up who answers: it is asked once they are back.
+        if (!waiting.isEmpty() && session.link().standing().isPresent() && !FirstRunScreen.stands()) {
             final String request = waiting;
             waiting = "";
             say(request);
@@ -168,6 +184,7 @@ public final class CodeTerminal extends TerminalProgram {
         final Wanted wanted = session.run().wanted().orElse(null);
         if (instead != null && instead != wanted) {
             instead = null;
+            goBack();
         }
         if (wanted == null) {
             if (menu != null && menu.about() instanceof Wanted) {
@@ -197,17 +214,39 @@ public final class CodeTerminal extends TerminalProgram {
             } else {
                 menu = null;
                 instead = wanted;
-                line.set("");
+                draft = line.take();
             }
         });
     }
 
     private void answer(final Wanted wanted, final Wanted.Reply reply) {
         menu = null;
-        wanted.answer(reply, "");
+        wanted.answer(reply, "", Util.getNanos());
+    }
+
+    /* Whether a key says something to the menu: to a question, not before it stood there for a moment. */
+    private boolean counts() {
+        return !(menu.about() instanceof Wanted wanted) || wanted.ready(Util.getNanos());
+    }
+
+    /* A key that came too soon was meant for what was being written, and so are the ones right after it. */
+    private void stir() {
+        if (menu.about() instanceof Wanted wanted) {
+            wanted.stirred(Util.getNanos());
+        }
+    }
+
+    /* Puts back what was being written before a question took the line. */
+    private void goBack() {
+        line.set(draft);
+        draft = "";
     }
 
     private boolean picks(final int key) {
+        if (!counts()) {
+            stir();
+            return true;
+        }
         switch (key) {
             case GLFW.GLFW_KEY_UP -> menu.move(-1);
             case GLFW.GLFW_KEY_DOWN -> menu.move(1);
@@ -222,10 +261,13 @@ public final class CodeTerminal extends TerminalProgram {
     private boolean escape() {
         if (menu != null && !(menu.about() instanceof Wanted)) {
             menu = null;
-        } else if (session.run().busy()) {
+        } else if (session.busy()) {
             menu = null;
-            instead = null;
-            session.run().stop();
+            if (instead != null) {
+                instead = null;
+                goBack();
+            }
+            session.stop();
         } else if (!line.isEmpty()) {
             line.set("");
         } else {
@@ -236,13 +278,20 @@ public final class CodeTerminal extends TerminalProgram {
 
     /* Stops what goes on; with nothing going on, a second time leaves. */
     private void interrupt(final ITerminal terminal) {
-        if (session.run().busy()) {
+        final long now = Util.getMillis();
+        final boolean held = now - interruptedAt < HELD;
+        interruptedAt = now;
+        if (held) {
+            return;
+        }
+        if (session.busy()) {
             escape();
-        } else if (leaving) {
+        } else if (now - leavingAt < TWICE) {
             leave(terminal);
         } else {
             line.set("");
-            leaving = true;
+            leavingAt = now;
+            aside = List.of(AgentTexts.say(TerminalTexts.AGAIN_TO_LEAVE));
         }
     }
 
@@ -256,10 +305,11 @@ public final class CodeTerminal extends TerminalProgram {
         if (instead != null) {
             final Wanted wanted = instead;
             instead = null;
-            wanted.answer(Wanted.Reply.NO, said);
+            goBack();
+            wanted.answer(Wanted.Reply.NO, said, Util.getNanos());
         } else if (said.startsWith("/")) {
             command(terminal, said);
-        } else if (!said.isEmpty() && !session.run().busy()) {
+        } else if (!said.isEmpty() && !session.busy()) {
             history.remove(said);
             history.addFirst(said);
             say(said);
@@ -272,8 +322,11 @@ public final class CodeTerminal extends TerminalProgram {
         if (history.isEmpty()) {
             return;
         }
+        if (recalled == 0) {
+            draft = line.text();
+        }
         recalled = Math.clamp(recalled + by, 0, history.size());
-        line.set(recalled == 0 ? "" : history.get(recalled - 1));
+        line.set(recalled == 0 ? draft : history.get(recalled - 1));
     }
 
     /* Asks the agent, the files named with an @ read first and handed over with the words. */
@@ -308,6 +361,8 @@ public final class CodeTerminal extends TerminalProgram {
     private void command(final ITerminal terminal, final String said) {
         final String[] words = said.substring(1).split("\\s+", 2);
         aside = List.of();
+        // What it answers with is written at the end, wherever the player had turned to.
+        view.toEnd();
         switch (words[0].toLowerCase(Locale.ROOT)) {
             case "help" -> {
                 final List<String> all = new ArrayList<>(AgentTexts.say(TerminalTexts.HELP).lines().toList());

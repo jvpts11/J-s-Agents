@@ -7,6 +7,7 @@
  */
 package dev.jstech.agents.client.terminal;
 
+import dev.jstech.agents.text.Plain;
 import dev.jstech.agents.text.Wrap;
 import dev.jstech.core.gui.TextScreen;
 import java.util.ArrayList;
@@ -30,6 +31,11 @@ final class Scroll {
 
     /** A stretch of one ink, on a ground of its own or, when that is nought, on whatever ground is there. */
     record Run(String text, int ink, int ground) {
+
+        /* Nothing written on a terminal here hides: what a letter would do to the others is written out. */
+        Run {
+            text = Plain.visible(text);
+        }
 
         Run(final String text, final int ink) {
             this(text, ink, 0);
@@ -112,7 +118,7 @@ final class Scroll {
     Scroll words(final String mark, final int markInk, final String text, final int ink, final int ground) {
         final String under = " ".repeat(mark.length());
         boolean first = true;
-        for (final String some : Wrap.lines(text, columns - mark.length(), String::length)) {
+        for (final String some : Wrap.lines(Plain.visible(text), columns - mark.length(), String::length)) {
             final Run[] runs = {new Run(first ? mark : under, markInk), new Run(some, ink)};
             if (ground == 0) {
                 line(runs);

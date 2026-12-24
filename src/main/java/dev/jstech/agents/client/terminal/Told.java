@@ -18,6 +18,7 @@ import dev.jstech.agents.text.Marked;
 import dev.jstech.agents.text.Wrap;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.IntUnaryOperator;
 import net.minecraft.Util;
 
@@ -28,6 +29,10 @@ final class Told {
     private final AgentSession session;
     private final TerminalLook.Inks inks;
     private final Scroll scroll;
+    private final KeptPictures pictures;
+    /* What each answer comes to in lines, kept from one frame to the next for as long as it stays what it is. */
+    private final Map<Entry, Laid> laid;
+    private int picture;
     /* The lines beside which Orion's small star is drawn. */
     private final List<Integer> sparks = new ArrayList<>();
 
@@ -41,7 +46,14 @@ final class Told {
     private static final String CORNER = "  \u2514 ";
     private static final String RULE = "\u2500";
 
-    Told(final AgentSession session, final TerminalLook.Inks inks, final Scroll scroll) {
+    /** An answer laid out: how long it was then, how wide the terminal, and the lines it came to. */
+    record Laid(int length, int columns, Scroll lines) {
+    }
+
+    Told(final AgentSession session, final TerminalLook.Inks inks, final Scroll scroll, final KeptPictures pictures,
+         final Map<Entry, Laid> laid) {
+        this.pictures = pictures;
+        this.laid = laid;
         this.brand = session.brand();
         this.session = session;
         this.inks = inks;
@@ -86,12 +98,16 @@ final class Told {
                 said.attached().forEach(name -> scroll.band(inks.row(), run("  + " + name, inks.dim())));
                 scroll.blank();
             }
-            case Entry.Wrote wrote -> wrote(wrote.words());
+            case Entry.Wrote wrote -> wrote(wrote);
             case Entry.Did did -> did(List.of(did));
             case Entry.Planned planned -> scroll.gap().under(planned(planned, scroll.columns()), 0).blank();
             case Entry.Helpers helpers -> scroll.gap().under(helpers(helpers, scroll.columns()), 0).blank();
-            case Entry.Drew ignored -> {
-                // No agent of these makes pictures.
+            case Entry.Drew drew -> {
+                final int at = picture++;
+                final String why = pictures.why(at);
+                scroll.gap().words(BULLET, why.isEmpty() ? inks.good() : inks.bad(), why.isEmpty()
+                        ? AgentTexts.say(TerminalTexts.MADE, pictures.path(at), drew.drawing().width(),
+                        drew.drawing().height()) : AgentTexts.say(AgentTexts.NOT_SAVED) + ": " + why, inks.words());
             }
             case Entry.Failed failed -> {
                 final Scroll in = new Scroll(scroll.columns() - Scroll.FRAME);
@@ -107,20 +123,25 @@ final class Told {
         }
     }
 
-    private void wrote(final String words) {
+    private void wrote(final Entry.Wrote wrote) {
         scroll.gap();
-        if (brand != Brand.ORION) {
-            marked(scroll, words);
-            scroll.blank();
-            return;
+        final boolean orion = brand == Brand.ORION;
+        final int wide = scroll.columns() - (orion ? SPARK_ROOM : 0);
+        final String words = wrote.words();
+        Laid out = laid.get(wrote);
+        if (out == null || out.length() != words.length() || out.columns() != wide) {
+            final Scroll in = new Scroll(wide);
+            marked(in, words);
+            while (orion && in.lines().size() < TerminalArt.SPARK_TALL) {
+                in.blank();
+            }
+            out = new Laid(words.length(), wide, in);
+            laid.put(wrote, out);
         }
-        final Scroll in = new Scroll(scroll.columns() - SPARK_ROOM);
-        marked(in, words);
-        while (in.lines().size() < TerminalArt.SPARK_TALL) {
-            in.blank();
+        if (orion) {
+            sparks.add(scroll.lines().size());
         }
-        sparks.add(scroll.lines().size());
-        scroll.under(in, SPARK_ROOM).blank();
+        scroll.under(out.lines(), orion ? SPARK_ROOM : 0).blank();
     }
 
     private void marked(final Scroll out, final String words) {
@@ -203,9 +224,7 @@ final class Told {
     private void printed(final Scroll out, final Entry.Did did, final String indent) {
         final boolean failed = did.state() == Entry.Did.State.FAILED;
         if (failed || did.act() instanceof Act.RunCommand && did.state() == Entry.Did.State.DONE) {
-            final List<String> printed = did.outcome().lines().toList();
-            printed.subList(Math.max(0, printed.size() - MOST_PRINTED), printed.size()).forEach(each ->
-                    out.words(indent, inks.dim(), each, failed ? inks.bad() : inks.dim()));
+            did.last(MOST_PRINTED).forEach(each -> out.words(indent, inks.dim(), each, failed ? inks.bad() : inks.dim()));
         }
     }
 

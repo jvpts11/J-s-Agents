@@ -20,6 +20,9 @@ import org.jetbrains.annotations.Nullable;
  */
 public interface IHands {
 
+    /** What a read says of a file that is not there, and of none that is but cannot be read. */
+    String NO_FILE = "There is no such file.";
+
     /**
      * What came of an act.
      *
@@ -27,16 +30,34 @@ public interface IHands {
      * @param text    what it gave, or why it was not done
      * @param picture what was seen, for a look at the screen
      * @param drawing what was made, for a picture
+     * @param strange whether it holds words of somebody who is not the agent's own player, as another player's agent or
+     *                a site: after them the agent asks again before what it had leave for
      */
-    record Outcome(boolean ok, String text, Optional<Piece.Picture> picture, Optional<Drawing> drawing) {
+    record Outcome(boolean ok, String text, Optional<Piece.Picture> picture, Optional<Drawing> drawing,
+                   boolean strange) {
 
         public static Outcome of(final boolean ok, final String text) {
-            return new Outcome(ok, text, Optional.empty(), Optional.empty());
+            return new Outcome(ok, text, Optional.empty(), Optional.empty(), false);
+        }
+
+        /** The same, holding a stranger's words. */
+        public Outcome ofAStranger() {
+            return new Outcome(ok, text, picture, drawing, true);
         }
     }
 
     /** The folder the agent works in, whole, as the computer writes it. */
     String folder();
+
+    /** The folder of whoever the computer is, which {@code ~} stands for; empty when nobody knows. */
+    default String home() {
+        return "";
+    }
+
+    /** Whether a picture made here is paid for, as one a provider makes is. */
+    default boolean paints() {
+        return false;
+    }
 
     /** Does that, its path whole. A file read comes back as it is in the file. */
     void act(Act act, Consumer<Outcome> then);

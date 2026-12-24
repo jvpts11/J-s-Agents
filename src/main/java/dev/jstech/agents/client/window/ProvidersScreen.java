@@ -7,10 +7,12 @@
  */
 package dev.jstech.agents.client.window;
 
+import dev.jstech.agents.book.KeyRing;
 import dev.jstech.agents.book.ProviderBook;
 import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.client.link.ComputerLink;
 import dev.jstech.agents.client.link.Links;
+import dev.jstech.agents.client.link.Recipient;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.model.AgentModels;
 import dev.jstech.agents.model.Brand;
@@ -39,7 +41,7 @@ public final class ProvidersScreen extends Screen {
     @Nullable
     private final ComputerLink link;
     private final InputBox url = new InputBox(300, false);
-    private final InputBox key = new InputBox(400, false).masked();
+    private final InputBox key = new InputBox(8_192, false).masked();
     private final InputBox real = new InputBox(120, false);
     private final InputBox painter = new InputBox(120, false);
     private WireFormat format = WireFormat.ANTHROPIC;
@@ -49,6 +51,13 @@ public final class ProvidersScreen extends Screen {
     private InputBox writing;
     private String result = "";
     private int resultInk;
+    /* What was written is only the provider once the player is done with it: half an address is somebody else's. */
+    private boolean changed;
+    private boolean addressed;
+    /* Whose the key in the box is: it goes to no other address by itself. Empty for one just typed. */
+    private String keyFor = "";
+    /* Which test is under way, so that one of what was written before says nothing of what is written now. */
+    private int trial;
     @Nullable
     private Screen parent;
 
@@ -64,6 +73,7 @@ public final class ProvidersScreen extends Screen {
         super(Component.literal(AgentTexts.say(ScreenTexts.TITLE)));
         this.model = model;
         this.link = link;
+        Links.book().refresh();
         show(model);
     }
 
@@ -74,16 +84,26 @@ public final class ProvidersScreen extends Screen {
      * @param link the computer an agent is open on, whose server is told of; null for none
      */
     public static void open(final AgentModel model, @Nullable final ComputerLink link) {
+        if (FirstRunScreen.due(model, link)) {
+            FirstRunScreen.open(model.brand(), model, link);
+        } else {
+            show(model, link);
+        }
+    }
+
+    /** The same for one who has read it. */
+    static void show(final AgentModel model, @Nullable final ComputerLink link) {
         final Minecraft game = Minecraft.getInstance();
-        if (!Links.book().accepted()) {
-            FirstRunScreen.open(model.brand(), link);
-        } else if (!(game.screen instanceof ProvidersScreen)) {
+        if (game.screen != null && !(game.screen instanceof ProvidersScreen)) {
             game.pushGuiLayer(new ProvidersScreen(model, link));
         }
     }
 
     /** The same as a screen of its own, for the list of mods, which it goes back to. */
     public static Screen alone(final Screen parent) {
+        if (!FirstRunScreen.read()) {
+            return FirstRunScreen.alone(parent);
+        }
         final ProvidersScreen out = new ProvidersScreen(AgentModels.ALL.getFirst(), null);
         out.parent = parent;
         return out;
@@ -119,7 +139,7 @@ public final class ProvidersScreen extends Screen {
             server(c, left, y + BAR + 8, x + w - 10 - left, y + h);
         } else {
             models(c, left, y + BAR + 8);
-            form(c, left + MODELS + 12, y + BAR + 8, x + w - 10);
+            form(c, left + MODELS + 12, y + BAR + 8, x + w - 10, y + h - 24);
         }
         final String done = AgentTexts.say(ScreenTexts.DONE);
         ScreenButtons.draw(pen, c, x + w - 10 - pen.width(done) - 16, y + h - 20, done, true, this::onClose);
@@ -127,6 +147,9 @@ public final class ProvidersScreen extends Screen {
 
     @Override
     public boolean mouseClicked(final double mouseX, final double mouseY, final int button) {
+        if (button != 0) {
+            return true;
+        }
         writing = null;
         return pen.click(mouseX, mouseY) || super.mouseClicked(mouseX, mouseY, button);
     }
@@ -138,8 +161,12 @@ public final class ProvidersScreen extends Screen {
             writing = all.get((all.indexOf(writing) + 1) % all.size());
             return true;
         }
-        if (writing != null && writing.key(pressed, modifiers)) {
-            keep();
+        if (writing != null && pressed != GLFW.GLFW_KEY_ESCAPE) {
+            // Every key is the box's while it has the keyboard: a letter is no shortcut of another mod's meanwhile.
+            final String before = writing.text();
+            if (writing.key(pressed, modifiers) && !before.equals(writing.text())) {
+                edited(writing);
+            }
             return true;
         }
         return super.keyPressed(pressed, scanCode, modifiers);
@@ -151,19 +178,29 @@ public final class ProvidersScreen extends Screen {
             return false;
         }
         writing.typed(typed);
-        keep();
+        edited(writing);
         return true;
     }
 
     @Override
     public void onClose() {
-        // Who sets a provider up here has read what leaves the game: the address and the key are where it goes.
-        Links.book().save();
-        if (parent == null) {
-            super.onClose();
-        } else {
+        keep();
+        if (parent != null) {
             Minecraft.getInstance().setScreen(parent);
+            return;
         }
+        super.onClose();
+        // One that came with somebody's settings is named to the player before it hears anything.
+        if (link != null && FirstRunScreen.due(model, link)) {
+            FirstRunScreen.open(model.brand(), model, link);
+        }
+    }
+
+    /** It goes away by itself, as when the player dies: what they wrote is kept all the same. */
+    @Override
+    public void removed() {
+        keep();
+        super.removed();
     }
 
     @Override
@@ -184,6 +221,9 @@ public final class ProvidersScreen extends Screen {
         key.editor().set(provider.key());
         real.editor().set(provider.model());
         painter.editor().set(provider.pictureModel());
+        keyFor = "";
+        changed = true;
+        addressed = true;
         keep();
     }
 
@@ -199,11 +239,25 @@ public final class ProvidersScreen extends Screen {
         }
         say(ScreenTexts.TESTING, c.dim());
         final long begun = System.nanoTime();
-        ProviderTest.run(provider, () -> {
+        final int mine = ++trial;
+        ProviderTest.run(provider, came -> {
+            if (mine != trial) {
+                return;
+            }
             final double took = (System.nanoTime() - begun) / 1_000_000.0 / SECOND;
-            result = AgentTexts.say(ScreenTexts.ANSWERED, String.format(Locale.ROOT, "%.1f", took));
-            resultInk = c.good();
-        }, failure -> say(ScreenTexts.of(failure.kind()), c.bad()));
+            switch (came) {
+                case ANSWERED -> {
+                    result = AgentTexts.say(ScreenTexts.ANSWERED, String.format(Locale.ROOT, "%.1f", took));
+                    resultInk = c.good();
+                }
+                case WITHOUT_TOOLS -> say(ScreenTexts.NO_TOOLS, c.bad());
+                case SILENT -> say(ScreenTexts.SILENT, c.bad());
+            }
+        }, failure -> {
+            if (mine == trial) {
+                say(ScreenTexts.of(failure.kind()), c.bad());
+            }
+        });
     }
 
     private void say(final TextKey what, final int ink) {
@@ -212,10 +266,12 @@ public final class ProvidersScreen extends Screen {
     }
 
     private void show(final AgentModel fresh) {
+        keep();
         model = fresh;
         server = false;
         writing = null;
         result = "";
+        trial++;
         final ProviderBook book = Links.book();
         final Provider provider = book.sharing(model.brand()) ? book.shared(model.brand()) : book.own(model);
         format = provider.format();
@@ -223,20 +279,52 @@ public final class ProvidersScreen extends Screen {
         key.editor().set(provider.key());
         real.editor().set(provider.model());
         painter.editor().set(provider.pictureModel());
+        keyFor = Endpoint.origin(provider.url());
+        changed = false;
+        addressed = false;
+    }
+
+    /* Something was written, and is what stands there and no more until the player is done with it. */
+    private void edited(final InputBox in) {
+        result = "";
+        trial++;
+        changed = true;
+        addressed |= in == url;
+        if (in == key) {
+            keyFor = "";
+        }
+    }
+
+    /* Whether the key that is there was typed for another address than the one that is there now. */
+    private boolean strayKey() {
+        return !key.text().isEmpty() && !keyFor.isEmpty() && !keyFor.equals(Endpoint.origin(url.text()));
     }
 
     private Provider written() {
-        return new Provider(format, url.text(), key.text(), real.text(), painter.text());
+        return new Provider(format, url.text().strip(), strayKey() ? "" : key.text().strip(), real.text().strip(),
+                painter.text().strip());
     }
 
-    /* What is written is the provider at once; the file is written as the screen closes. */
+    /*
+     * What is written is the provider from now on. An address the player wrote themselves is one they know their words
+     * go to; one that was there already is told to them before it hears any.
+     */
     private void keep() {
-        result = "";
-        if (Links.book().sharing(model.brand())) {
-            Links.book().shared(model.brand(), written());
-        } else {
-            Links.book().own(model, written());
+        if (!changed) {
+            return;
         }
+        changed = false;
+        final Provider now = written();
+        if (Links.book().sharing(model.brand())) {
+            Links.book().shared(model.brand(), now);
+        } else {
+            Links.book().own(model, now);
+        }
+        if (addressed && now.ready()) {
+            Recipient.of(now).tell();
+        }
+        Links.book().save();
+        Links.setAnew();
     }
 
     /* Whether there is a model of pictures to name: only one agent makes them, and only one form has such models. */
@@ -255,6 +343,7 @@ public final class ProvidersScreen extends Screen {
             at += 18;
         }
         tab(c, x, at, server, () -> {
+            keep();
             server = true;
             writing = null;
         });
@@ -288,8 +377,8 @@ public final class ProvidersScreen extends Screen {
             final boolean theirs = keyed(each);
             final String who = AgentTexts.say(mine ? ScreenTexts.YOURS : theirs ? ScreenTexts.SERVERS_KEY
                     : ScreenTexts.NONE);
-            pen.wordsTo(who, x + MODELS - 8, at, mine ? c.good() : theirs ? c.dim() : c.bad());
-            pen.words(pen.cut(each.brief(), MODELS - 18 - pen.width(who)), x + 3, at, c.words());
+            pen.smallTo(who, x + MODELS - 8, at + 1, mine ? c.good() : theirs ? c.dim() : c.bad());
+            pen.words(pen.cut(each.brief(), MODELS - 18 - pen.smallWidth(who)), x + 3, at, c.words());
             pen.spot(x - 3, at - 3, MODELS, 15, () -> show(each));
             at += 16;
         }
@@ -300,7 +389,7 @@ public final class ProvidersScreen extends Screen {
                 .anyMatch(served -> served.keyed() && served.model().equals(of.id()))).orElse(false);
     }
 
-    private void form(final ScreenLook.Colours c, final int x, final int y, final int right) {
+    private void form(final ScreenLook.Colours c, final int x, final int y, final int right, final int foot) {
         final int w = right - x;
         pen.words(model.shown().toUpperCase(Locale.ROOT), x, y, c.dim());
         int at = y + 14;
@@ -312,12 +401,18 @@ public final class ProvidersScreen extends Screen {
             final int wide = 18 + pen.width(each.shown());
             pen.spot(along - 2, at - 3, wide, 13, () -> {
                 format = each;
-                keep();
+                result = "";
+                trial++;
+                changed = true;
             });
             along += wide + 4;
         }
         at = field(c, x, at + 15, w, AgentTexts.say(ScreenTexts.URL), url, "https://");
-        at = field(c, x, at, w, AgentTexts.say(ScreenTexts.KEY), key, "");
+        if (strayKey()) {
+            at = empty(c, x, at, w, AgentTexts.say(ScreenTexts.KEY), AgentTexts.say(ScreenTexts.KEY_HINT));
+        } else {
+            at = field(c, x, at, w, AgentTexts.say(ScreenTexts.KEY), key, "");
+        }
         at = field(c, x, at, w, AgentTexts.say(ScreenTexts.MODEL), real, AgentTexts.say(ScreenTexts.MODEL_HINT));
         if (painted()) {
             at = field(c, x, at, w, AgentTexts.say(ScreenTexts.PICTURES), painter,
@@ -331,12 +426,15 @@ public final class ProvidersScreen extends Screen {
         pen.words(pen.cut(AgentTexts.say(ScreenTexts.SAME, model.brand().shown()), w - LABEL - 14), x + LABEL + 14,
                 at + 1, c.words());
         pen.spot(x + LABEL - 2, at - 2, w - LABEL, 13, () -> {
+            keep();
             final Provider now = written();
             Links.book().sharing(model.brand(), !same);
-            // The one written goes on as the one for all, rather than an empty one in its place.
-            if (!same && !Links.book().shared(model.brand()).ready()) {
+            final Provider all = Links.book().shared(model.brand());
+            // The one written goes on as the one for all, where nothing at all was written for all of them yet.
+            if (!same && all.url().isEmpty() && all.key().isEmpty() && all.model().isEmpty()) {
                 Links.book().shared(model.brand(), now);
             }
+            Links.book().save();
             show(model);
         });
         at += 14;
@@ -345,13 +443,50 @@ public final class ProvidersScreen extends Screen {
         at += 20;
         pen.fill(x, at, w, 1, c.line());
         at += 5;
+        // What matters most first: what there is no room for over the button is left out.
+        if (Links.keys().spoiled()) {
+            at = notes(c.warning(), x, at, w, foot, AgentTexts.say(ScreenTexts.KEYS_SPOILED, KeyRing.FILE));
+        }
         if (Endpoint.inTheClear(url.text())) {
-            at = words(c.warning(), x, at, w, AgentTexts.say(ScreenTexts.IN_THE_CLEAR)) + 3;
+            at = notes(c.warning(), x, at, w, foot, AgentTexts.say(ScreenTexts.IN_THE_CLEAR));
+        } else if (!url.text().isBlank() && Endpoint.problem(url.text()).isPresent()) {
+            at = notes(c.warning(), x, at, w, foot, AgentTexts.say(ScreenTexts.of(Endpoint.problem(url.text())
+                    .get())));
         }
-        at = words(c.dim(), x, at, w, AgentTexts.say(ScreenTexts.ABOUT, ProviderBook.Side.PLAYER.file())) + 3;
-        if (!Links.book().of(model).ready() && !keyed(model) && !painted()) {
-            words(c.dim(), x, at, w, AgentTexts.say(ScreenTexts.NOBODY, model.shown(), model.brand().shown()));
+        if (url.text().isBlank() && !keyed(model)) {
+            at = notes(c.words(), x, at, w, foot, link == null
+                    ? AgentTexts.say(ScreenTexts.NOBODY_HERE, model.shown())
+                    : AgentTexts.say(ScreenTexts.NOBODY, model.shown(), model.brand().shown()));
         }
+        notes(c.dim(), x, at, w, foot, AgentTexts.say(ScreenTexts.ABOUT));
+    }
+
+    /* A box nothing is written in though something was: a click begins it anew. */
+    private int empty(final ScreenLook.Colours c, final int x, final int y, final int w, final String label,
+                      final String hint) {
+        pen.words(pen.cut(label, LABEL - 4), x, y + 3, c.words());
+        pen.box(x + LABEL, y, w - LABEL, 14, c.field(), c.warning());
+        pen.words(pen.cut(hint, w - LABEL - 10), x + LABEL + 5, y + 3, c.warning());
+        pen.spot(x + LABEL, y, w - LABEL, 14, () -> {
+            key.editor().set("");
+            edited(key);
+            writing = key;
+        });
+        return y + 17;
+    }
+
+    /* Small words over as many lines as fit above that height; where the next ones begin. */
+    private int notes(final int ink, final int x, final int y, final int w, final int foot, final String text) {
+        final int room = (foot - y) / Pen.SMALL_LINE;
+        if (room <= 0) {
+            return y;
+        }
+        int at = y;
+        for (final String line : pen.wrapSmall(text, w, room)) {
+            pen.small(line, x, at, ink);
+            at += Pen.SMALL_LINE;
+        }
+        return at + 3;
     }
 
     private int field(final ScreenLook.Colours c, final int x, final int y, final int w, final String label,
@@ -387,8 +522,10 @@ public final class ProvidersScreen extends Screen {
             words(c.words(), x, at, w, AgentTexts.say(ScreenTexts.SERVER_UNKNOWN));
             return;
         }
-        pen.words(AgentTexts.say(ScreenTexts.SERVER_LEFT, standing.get().questions()), x, at, c.words());
-        at += 16;
+        if (standing.get().served().stream().anyMatch(Standing.Served::keyed)) {
+            pen.words(AgentTexts.say(ScreenTexts.SERVER_LEFT, standing.get().questions()), x, at, c.words());
+            at += 16;
+        }
         for (final Standing.Served served : standing.get().served()) {
             if (at + 12 > bottom - 24) {
                 return;

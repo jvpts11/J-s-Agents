@@ -20,7 +20,7 @@ public record DutyWork(Brand brand) implements IProgramWork {
 
     @Override
     public void tick(final IComputer computer) {
-        AgentsServer.now().ifPresent(server -> server.duties().tick(computer, brand));
+        AgentsServer.guarded(() -> AgentsServer.now().ifPresent(server -> server.duties().tick(computer, brand)));
     }
 
     @Override

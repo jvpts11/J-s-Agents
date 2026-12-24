@@ -14,6 +14,7 @@ import dev.jstech.core.text.GameText;
 import dev.jstech.core.text.Text;
 import dev.jstech.core.text.TextHolder;
 import dev.jstech.core.text.TextKey;
+import net.minecraft.network.chat.Component;
 
 /** The sentences the agents' windows and terminals share. */
 @TextHolder
@@ -68,6 +69,11 @@ public final class AgentTexts {
     public static final TextKey REMOVE = TextKey.of("jsagents.project.remove", "Remove");
     public static final TextKey PICK_FILE = TextKey.of("jsagents.chat.pick_file", "Attach a file");
     public static final TextKey UP = TextKey.of("jsagents.chat.up", "..  up");
+    public static final TextKey READING_FOLDER = TextKey.of("jsagents.chat.reading_folder", "Looking...");
+    public static final TextKey MORE_FILES = TextKey.of("jsagents.chat.more_files", "+%s");
+    public static final TextKey NAME_TAKEN = TextKey.of("jsagents.project.name_taken",
+            "Another project has that name.");
+    public static final TextKey SPENT = TextKey.of("jsagents.chat.spent", "questions: %s, tokens: %s");
     public static final TextKey EMPTY_FOLDER = TextKey.of("jsagents.chat.empty_folder", "Nothing is in here.");
 
     public static final TextKey READ = TextKey.of("jsagents.did.read", "Read %s");
@@ -107,8 +113,16 @@ public final class AgentTexts {
     public static final TextKey ALLOW = TextKey.of("jsagents.wants.allow", "Allow?");
     public static final TextKey YES = TextKey.of("jsagents.wants.yes", "Yes");
     public static final TextKey YES_RUN = TextKey.of("jsagents.wants.yes_run", "Yes, and don't ask again for %s");
-    public static final TextKey YES_READ = TextKey.of("jsagents.wants.yes_read",
-            "Yes, and don't ask again for this folder");
+    public static final TextKey WANTS_PAINT = TextKey.of("jsagents.wants.paint",
+            "%s wants a picture made by your model of pictures, which is paid for:");
+    public static final TextKey GOES_TO = TextKey.of("jsagents.wants.goes_to", "What it is told goes to %s.");
+    public static final TextKey GOES_TO_SERVER = TextKey.of("jsagents.wants.goes_to_server",
+            "What it is told goes through this server, whose owner can read it.");
+    public static final TextKey READ_SINCE = TextKey.of("jsagents.wants.read_since", "It has read since: %s");
+    public static final TextKey YES_SHORT = TextKey.of("jsagents.wants.yes_short", "Yes, don't ask again");
+    public static final TextKey FROM_THE_TOP = TextKey.of("jsagents.wants.from_the_top", "back to the first");
+    public static final TextKey MORE_ABOVE = TextKey.of("jsagents.wants.more_above", "%s more lines above: Page Up");
+    public static final TextKey YES_READ = TextKey.of("jsagents.wants.yes_read", "Yes, and don't ask again for %s");
     public static final TextKey YES_EDITS = TextKey.of("jsagents.wants.yes_edits",
             "Yes, and don't ask again for edits");
     public static final TextKey YES_SCREEN = TextKey.of("jsagents.wants.yes_screen", "Yes, and don't ask again");
@@ -134,6 +148,21 @@ public final class AgentTexts {
     private static final TextKey TOO_MANY = TextKey.of("jsagents.note.too_many",
             "%s took all the steps one question has. Ask it to go on.");
 
+    private static final TextKey NOT_KEPT = TextKey.of("jsagents.note.not_kept",
+            "This conversation could not be kept: the computer's disk may be full. It is tried again.");
+    private static final TextKey NOT_WHOLE = TextKey.of("jsagents.note.not_whole",
+            "Part of this conversation could not be read. It goes on as another one, and what is kept stays as it is.");
+    private static final TextKey NOT_YOURS = TextKey.of("jsagents.note.not_yours",
+            "Somebody else may have changed this conversation, so %s takes it as a text and not as your words.");
+    private static final TextKey PROJECT_CHANGED = TextKey.of("jsagents.note.project_changed",
+            "Somebody else may have changed this project, so its instructions are left out. Look at it, and save it to"
+                    + " have %s keep to it.");
+    private static final TextKey WOKE_TOO_OFTEN = TextKey.of("jsagents.note.woke_too_often",
+            "It woke as often as this server lets it this hour, and waits.");
+    private static final TextKey ANOTHER_PROVIDER = TextKey.of("jsagents.note.another_provider",
+            "[J's Agents] %s was left at work on another provider than the one you have now, so nothing is asked for it."
+                    + " Leave it at work again to have this one answer.");
+
     private static final TextKey CANT_REACH = TextKey.of("jsagents.failure.cant_reach",
             "%1$s can't reach %2$s's servers.");
     private static final TextKey OVERLOADED = TextKey.of("jsagents.failure.overloaded", "%2$s is overloaded.");
@@ -147,10 +176,18 @@ public final class AgentTexts {
             "That was the last question for now.");
 
     private static final TextKey WHY_NOT_ACCEPTED = TextKey.of("jsagents.failure.why.not_accepted",
-            "Nothing leaves the game until you read what does and set a provider up.");
+            "Nothing leaves the game until you read what does and who gets it, and say yes.");
+    private static final TextKey WHY_IN_THE_CLEAR = TextKey.of("jsagents.failure.why.in_the_clear",
+            "The address set for %s is not encrypted, so your key was not sent to it: anybody on the way could read it."
+                    + " Use one that begins with https.");
+    private static final TextKey WHY_HALF_SET = TextKey.of("jsagents.failure.why.half_set",
+            "The provider you set for %s lacks a whole address or a model's name.");
     private static final TextKey WHY_NOT_SERVED = TextKey.of("jsagents.failure.why.not_served",
             "No machine of this computer's network has %s loaded. Its file is found in abandoned datacenters, and the"
                     + " Neural Manager loads it.");
+    private static final TextKey WHY_MACHINE_SLOW = TextKey.of("jsagents.failure.why.machine_slow",
+            "The machine that has %s loaded is too slow to answer with it. Load it on one with faster graphics cards or"
+                    + " more memory on them, or choose a smaller model.");
     private static final TextKey WHY_LOST = TextKey.of("jsagents.failure.why.lost",
             "The machine that served %s went off, or let it go. Load it again and ask once more.");
     private static final TextKey WHY_NO_PROVIDER = TextKey.of("jsagents.failure.why.no_provider",
@@ -177,8 +214,8 @@ public final class AgentTexts {
     private static final TextKey WHY_REFUSED = TextKey.of("jsagents.failure.why.refused",
             "The provider behind %s would not take the request.");
     private static final TextKey WHY_QUESTIONS = TextKey.of("jsagents.failure.why.questions",
-            "You asked all the questions this server's keys give each player in an hour. A provider of your own for %s"
-                    + " has no such limit.");
+            "You asked as much as this server's keys give each player in an hour. A provider of your own for %s has no"
+                    + " such limit.");
 
     private AgentTexts() {
     }
@@ -197,7 +234,16 @@ public final class AgentTexts {
             case DECLINED -> say(DECLINED, agent);
             case SILENT -> say(SILENT, agent);
             case TOO_MANY_STEPS -> say(TOO_MANY, agent);
+            case NOT_KEPT -> say(NOT_KEPT);
+            case NOT_WHOLE -> say(NOT_WHOLE);
+            case NOT_YOURS -> say(NOT_YOURS, agent);
+            case PROJECT_CHANGED -> say(PROJECT_CHANGED, agent);
         };
+    }
+
+    /** What the player is told of an agent at work whose model somebody else answers for by now. */
+    public static Component anotherProvider(final String name) {
+        return GameText.component(ANOTHER_PROVIDER.with(name));
     }
 
     /** What the agent says of having no answer, as its house would. */
@@ -205,13 +251,13 @@ public final class AgentTexts {
         final TextKey key = switch (kind) {
             case OVERLOADED, TOO_MANY -> OVERLOADED;
             case LOST -> LOST;
-            case NOT_SERVED -> NOWHERE;
+            case NOT_SERVED, MACHINE_TOO_SLOW -> NOWHERE;
             case NOT_ACCEPTED -> NOT_YET;
             case KEY_REFUSED, NO_CREDIT, REFUSED -> REFUSED;
             case TOO_LONG -> TOO_MUCH;
             case OUT_OF_QUESTIONS -> NO_MORE;
             case STOPPED -> STOPPED;
-            case NO_PROVIDER, NO_MODEL, BROKEN, UNREACHABLE, TOO_SLOW -> CANT_REACH;
+            case NO_PROVIDER, NO_MODEL, BROKEN, UNREACHABLE, TOO_SLOW, IN_THE_CLEAR, HALF_SET -> CANT_REACH;
         };
         return say(key, model.brand().shown(), model.brand().house());
     }
@@ -221,6 +267,7 @@ public final class AgentTexts {
         final Text text = switch (kind) {
             case NOT_ACCEPTED -> WHY_NOT_ACCEPTED.text();
             case NOT_SERVED -> WHY_NOT_SERVED.with(model.shown());
+            case MACHINE_TOO_SLOW -> WHY_MACHINE_SLOW.with(model.shown());
             case LOST -> WHY_LOST.with(model.shown());
             case NO_PROVIDER -> WHY_NO_PROVIDER.with(model.shown());
             case KEY_REFUSED -> WHY_KEY.with(model.shown());
@@ -234,15 +281,36 @@ public final class AgentTexts {
             case TOO_SLOW -> WHY_SLOW.with(model.shown());
             case REFUSED -> WHY_REFUSED.with(model.shown());
             case OUT_OF_QUESTIONS -> WHY_QUESTIONS.with(model.shown());
+            case IN_THE_CLEAR -> WHY_IN_THE_CLEAR.with(model.shown());
+            case HALF_SET -> WHY_HALF_SET.with(model.shown());
             case STOPPED -> Text.EMPTY;
         };
         return GameText.resolve(text);
     }
 
+    /** Why an agent at work could not answer the last time, by the name its server gives it; empty for none known. */
+    public static String trouble(final String name, final AgentModel model) {
+        if (name.equals("WOKE_TOO_OFTEN")) {
+            return say(WOKE_TOO_OFTEN);
+        }
+        for (final Failure.Kind each : Failure.Kind.values()) {
+            if (each.name().equals(name)) {
+                return why(each, model);
+            }
+        }
+        for (final Entry.Noted.Note each : Entry.Noted.Note.values()) {
+            if (each.name().equals(name)) {
+                return say(each, model);
+            }
+        }
+        return "";
+    }
+
     /** Whether the player does something about it on the providers' screen. */
     public static boolean settled(final Failure.Kind kind) {
         return switch (kind) {
-            case NOT_ACCEPTED, NO_PROVIDER, KEY_REFUSED, NO_MODEL, UNREACHABLE, OUT_OF_QUESTIONS -> true;
+            case NOT_ACCEPTED, NO_PROVIDER, KEY_REFUSED, NO_MODEL, UNREACHABLE, OUT_OF_QUESTIONS, IN_THE_CLEAR,
+                 HALF_SET -> true;
             default -> false;
         };
     }

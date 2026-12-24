@@ -37,7 +37,7 @@ final class Library {
 
     /** How many there are and where they are kept, for the head of the page. */
     String told() {
-        return AgentTexts.say(AgentTexts.LIBRARY_HOLDS, pictures.library().size());
+        return AgentTexts.say(AgentTexts.LIBRARY_HOLDS, Math.max(pictures.library().size(), pictures.held()));
     }
 
     void draw(final Pen pen, final WindowLook.Colours c, final int x, final int y, final int w, final int h) {
@@ -57,6 +57,8 @@ final class Library {
             }
             one(all.get(i), pen, c, x + 1 + i % across * (WIDE + GAP), top);
         }
+        // The last read is on the page: the ones after it are wanted.
+        pictures.more();
     }
 
     private void one(final PictureShelf.Saved saved, final Pen pen, final WindowLook.Colours c, final int x,

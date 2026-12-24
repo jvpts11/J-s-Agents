@@ -13,10 +13,17 @@ import dev.jstech.agents.act.Drawing;
 import dev.jstech.computers.api.machine.PaintPicture;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Optional;
 
 /** A provider's picture brought down to one a computer's paint programs keep. */
 public final class Pictures {
+
+    /* Larger than any provider makes one: a few letters of a file may say it is as large as the machine's memory. */
+    private static final int MOST_SIDE = 4_096;
+    private static final long PNG = 0x89504E470D0A1A0AL;
+    private static final int WIDTH_AT = 16;
+    private static final int HEAD = 24;
 
     private Pictures() {
     }
@@ -29,8 +36,14 @@ public final class Pictures {
         return NativeImage.read(new ByteArrayInputStream(file));
     }
 
-    /** The picture those bytes hold, or empty when they hold none this game reads. */
+    /**
+     * The picture those bytes hold, or empty when they hold none this game reads, or one no paint program would take
+     * however it was brought down. It takes its time, so it is asked for away from the game's own thread.
+     */
     public static Optional<Drawing> read(final byte[] file) {
+        if (!takes(file)) {
+            return Optional.empty();
+        }
         try (NativeImage image = image(file)) {
             final int width = image.getWidth();
             final int[] argb = new int[width * image.getHeight()];
@@ -39,7 +52,7 @@ public final class Pictures {
                 argb[at] = abgr & 0xFF00FF00 | (abgr & 0xFF) << 16 | abgr >> 16 & 0xFF;
             }
             return Optional.of(Drawing.scaled(width, image.getHeight(), argb));
-        } catch (final IOException noPicture) {
+        } catch (final IOException | IllegalStateException noPicture) {
             return Optional.empty();
         }
     }
@@ -48,5 +61,15 @@ public final class Pictures {
     public static String file(final Drawing drawing) {
         final Drawing ready = Dither.of(drawing);
         return PaintPicture.of(ready.width(), ready.height(), ready.argb()).file();
+    }
+
+    /* Whether it is a PNG of a size worth reading, told from its first bytes: the rest may unfold to anything. */
+    private static boolean takes(final byte[] file) {
+        if (file.length < HEAD || ByteBuffer.wrap(file).getLong() != PNG) {
+            return false;
+        }
+        final int width = ByteBuffer.wrap(file).getInt(WIDTH_AT);
+        final int height = ByteBuffer.wrap(file).getInt(WIDTH_AT + Integer.BYTES);
+        return width > 0 && height > 0 && width <= MOST_SIDE && height <= MOST_SIDE;
     }
 }

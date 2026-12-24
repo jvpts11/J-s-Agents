@@ -8,7 +8,9 @@
 package dev.jstech.agents.net;
 
 import dev.jstech.agents.JsAgents;
+import dev.jstech.agents.act.Act;
 import dev.jstech.computers.host.IHostAddress;
+import java.util.List;
 import java.util.Optional;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -19,6 +21,7 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * Something done on the computer an agent is on, as its player: what the agent asked for and the player let it, or
  * what its program keeps there of its own. Answered with a {@link WorkDone}.
  *
+ * @param at     the computer it is done on
  * @param id     the number the player's game gives it
  * @param kind   what is done, by its {@link Kind}'s number on the wire
  * @param path   the file or folder, whole; for a command, the folder it is typed in
@@ -26,16 +29,18 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * @param before for a file written: what it held when it was read, or empty for one that was not there; nothing is
  *               written when it holds something else by now
  */
-public record DoWork(IHostAddress host, int id, int kind, String path, String text, Optional<String> before)
+public record DoWork(At at, int id, int kind, String path, String text, Optional<String> before)
         implements CustomPacketPayload {
 
     /** The most a file of a computer holds, and a little over: past it the computer itself refuses. */
-    public static final int MOST_TEXT = 33_000;
+    public static final int MOST_TEXT = Act.MOST_TEXT;
+    /** What is said of a {@link Kind#WRITE} of a file that holds something else by now. */
+    public static final String CHANGED = "The file changed since it was read. Read it again.";
     private static final int MOST_PATH = 1_024;
 
     public static final Type<DoWork> TYPE = new Type<>(JsAgents.id("do_work"));
     public static final StreamCodec<RegistryFriendlyByteBuf, DoWork> CODEC = StreamCodec.composite(
-            IHostAddress.STREAM_CODEC, DoWork::host, ByteBufCodecs.VAR_INT, DoWork::id, ByteBufCodecs.VAR_INT,
+            At.CODEC, DoWork::at, ByteBufCodecs.VAR_INT, DoWork::id, ByteBufCodecs.VAR_INT,
             DoWork::kind, ByteBufCodecs.stringUtf8(MOST_PATH), DoWork::path, ByteBufCodecs.stringUtf8(MOST_TEXT),
             DoWork::text, ByteBufCodecs.optional(ByteBufCodecs.stringUtf8(MOST_TEXT)), DoWork::before, DoWork::new);
 
@@ -61,23 +66,31 @@ public record DoWork(IHostAddress host, int id, int kind, String path, String te
         public boolean ofDuties() {
             return compareTo(AGENTS) >= 0;
         }
+
+        /** Whether it changes something, so that one nobody answered may have been done all the same. */
+        public boolean changes() {
+            return switch (this) {
+                case LIST, READ, SEARCH, AGENTS, DUTIES -> false;
+                default -> true;
+            };
+        }
+    }
+
+    private static final List<Kind> KINDS = List.of(Kind.values());
+
+    /** Where the computer it is done on is found. */
+    public IHostAddress host() {
+        return at.host();
     }
 
     /** The kind of that number, or null for one this game does not know. */
     public Kind known() {
-        return kind >= 0 && kind < KINDS.length ? KINDS[kind] : null;
+        return kind >= 0 && kind < KINDS.size() ? KINDS.get(kind) : null;
     }
-
-    private static final Kind[] KINDS = Kind.values();
 
     /** The number {@code kind} goes over the wire as. */
     public static int number(final Kind kind) {
-        for (int at = 0; at < KINDS.length; at++) {
-            if (KINDS[at] == kind) {
-                return at;
-            }
-        }
-        throw new IllegalArgumentException("no such kind of work: " + kind);
+        return KINDS.indexOf(kind);
     }
 
     /** Whether it fits in what goes over; what does not is refused where it was asked for. */

@@ -7,10 +7,13 @@
  */
 package dev.jstech.agents.provider;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import dev.jstech.agents.talk.Nesting;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -20,20 +23,26 @@ final class Failures {
     /* What the providers call a limit of money rather than of time. */
     private static final Set<String> CREDIT = Set.of("insufficient_quota", "billing_error",
             "enforced_spend_limit_reached", "billing_hard_limit_reached");
+    /* The providers have no one code for a conversation too long, so their words are read for it. */
+    private static final List<String> TOO_LONG = List.of("too long", "context length", "context window",
+            "maximum context", "context size", "context limit", "maximum number of tokens", "prompt is too large");
+    private static final Set<String> TOO_LONG_CODES = Set.of("context_length_exceeded", "exceed_context_size_error");
     private static final int REQUEST_TOO_LARGE = 413;
     private static final int OVERLOADED = 529;
+    private static final int LEAST_ERROR = 400;
+    private static final int MOST_ERROR = 600;
 
     private Failures() {
     }
 
     /** What an answer of that status and body says went wrong. */
-    static Failure of(final int status, final String body) {
+    static Refusal of(final int status, final String body) {
         final Told told = told(body);
-        return new Failure(kind(status, told), told.words());
+        return new Refusal(new Failure(kind(status, told), told.words()), told.param(), told.words());
     }
 
-    /** What an error in the middle of a stream says, when there is no status to go by. */
-    static Failure inStream(final String body) {
+    /** What an error in the middle of a stream says, when there is no status to go by but perhaps its code. */
+    static Refusal inStream(final String body) {
         final Told told = told(body);
         final Failure.Kind kind = switch (told.type()) {
             case "authentication_error", "permission_error" -> Failure.Kind.KEY_REFUSED;
@@ -42,9 +51,11 @@ final class Failures {
             case "overloaded_error" -> Failure.Kind.OVERLOADED;
             case "timeout_error" -> Failure.Kind.TOO_SLOW;
             case "invalid_request_error" -> tooLong(told) ? Failure.Kind.TOO_LONG : Failure.Kind.REFUSED;
-            default -> Failure.Kind.BROKEN;
+            default -> status(told) > 0 ? kind(status(told), told) : tooLong(told) ? Failure.Kind.TOO_LONG
+                    : Failure.Kind.BROKEN;
         };
-        return new Failure(told.credit() ? Failure.Kind.NO_CREDIT : kind, told.words());
+        return new Refusal(new Failure(told.credit() ? Failure.Kind.NO_CREDIT : kind, told.words()), told.param(),
+                told.words());
     }
 
     private static Failure.Kind kind(final int status, final Told told) {
@@ -59,36 +70,59 @@ final class Failures {
             case REQUEST_TOO_LARGE -> Failure.Kind.TOO_LONG;
             case 429 -> Failure.Kind.TOO_MANY;
             case 503, OVERLOADED -> Failure.Kind.OVERLOADED;
-            default -> status >= 500 ? Failure.Kind.BROKEN
-                    : tooLong(told) ? Failure.Kind.TOO_LONG : Failure.Kind.REFUSED;
+            default -> tooLong(told) ? Failure.Kind.TOO_LONG
+                    : status >= 500 ? Failure.Kind.BROKEN : Failure.Kind.REFUSED;
         };
     }
 
-    /* The providers have no one code for a conversation too long, so their words are read for it. */
     private static boolean tooLong(final Told told) {
         final String words = told.words().toLowerCase(Locale.ROOT);
-        return told.code().equals("context_length_exceeded") || words.contains("too long")
-                || words.contains("context length") || words.contains("context window")
-                || words.contains("maximum context");
+        return TOO_LONG_CODES.contains(told.code()) || TOO_LONG_CODES.contains(told.type())
+                || TOO_LONG.stream().anyMatch(words::contains);
+    }
+
+    /* The status an error's own code says, or 0 when it says none. */
+    private static int status(final Told told) {
+        try {
+            final int read = Integer.parseInt(told.code());
+            return read >= LEAST_ERROR && read < MOST_ERROR ? read : 0;
+        } catch (final NumberFormatException noNumber) {
+            return 0;
+        }
     }
 
     private static Told told(final String body) {
         try {
-            final JsonElement read = JsonParser.parseString(body);
-            final JsonObject whole = read.isJsonObject() ? read.getAsJsonObject() : new JsonObject();
+            JsonElement read = Nesting.isDeep(body) ? new JsonObject() : JsonParser.parseString(body);
+            // Some put their one error in a list.
+            while (read instanceof JsonArray many && !many.isEmpty()) {
+                read = many.get(0);
+            }
+            final JsonObject whole = read instanceof JsonObject object ? object : new JsonObject();
             final JsonElement error = whole.get("error");
             if (error != null && error.isJsonPrimitive()) {
-                return new Told("", "", error.getAsString());
+                return new Told("", "", "", error.getAsString());
             }
-            final JsonObject in = error != null && error.isJsonObject() ? error.getAsJsonObject() : whole;
+            final JsonObject in = error instanceof JsonObject object ? object : whole;
             final JsonObject details = in.get("details") instanceof JsonObject more ? more : new JsonObject();
             final String code = text(in, "code");
             return new Told(text(in, "type"), code.isEmpty() ? text(details, "error_code") : code,
-                    text(in, "message"));
+                    text(in, "param"), words(in));
         } catch (final JsonParseException | IllegalStateException notJson) {
             // A page of a proxy in between, most often: it says nothing a player could use.
-            return new Told("", "", "");
+            return new Told("", "", "", "");
         }
+    }
+
+    /* Its message; or, where that is a list of what is wrong or stands under another name, all of that as it came. */
+    private static String words(final JsonObject in) {
+        for (final String key : List.of("message", "detail")) {
+            final JsonElement found = in.get(key);
+            if (found != null && !found.isJsonNull()) {
+                return found.isJsonPrimitive() ? found.getAsString() : found.toString();
+            }
+        }
+        return "";
     }
 
     private static String text(final JsonObject in, final String key) {
@@ -96,7 +130,7 @@ final class Failures {
         return found != null && found.isJsonPrimitive() ? found.getAsString() : "";
     }
 
-    private record Told(String type, String code, String words) {
+    private record Told(String type, String code, String param, String words) {
 
         boolean credit() {
             return CREDIT.contains(type) || CREDIT.contains(code);

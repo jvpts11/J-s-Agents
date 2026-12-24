@@ -12,14 +12,23 @@ import java.io.IOException;
 /** A provider that gave no answer, and why. */
 public final class ProviderException extends IOException {
 
-    private final transient Failure failure;
+    private final transient Refusal refusal;
 
     public ProviderException(final Failure failure) {
-        super(failure.kind() + (failure.detail().isEmpty() ? "" : ": " + failure.detail()));
-        this.failure = failure;
+        this(new Refusal(failure, "", failure.detail()));
+    }
+
+    ProviderException(final Refusal refusal) {
+        super(refusal.failure().kind() + (refusal.failure().detail().isEmpty() ? ""
+                : ": " + refusal.failure().detail()));
+        this.refusal = refusal;
     }
 
     public Failure failure() {
-        return failure;
+        return refusal.failure();
+    }
+
+    Refusal refusal() {
+        return refusal;
     }
 }

@@ -61,7 +61,7 @@ final class Mending {
         if (asking != null) {
             pieces.addAll(0, stopped(asking, told).pieces());
         }
-        return new Message(message.role(), pieces);
+        return new Message(message.role(), pieces, message.aside());
     }
 
     private static Message stopped(final Message asking, final Set<String> told) {
