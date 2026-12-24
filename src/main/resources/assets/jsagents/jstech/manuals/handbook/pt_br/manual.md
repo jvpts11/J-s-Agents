@@ -8,6 +8,6 @@ icon: jsagents:handbook
 ---
 # Humano no Circuito, Quase Sempre para Apertar Enter
 
-Este livro é sobre três agentes que moram nos computadores do jogo: o que fazem, do que precisam e o que perguntam a você antes de fazer. Eles vão perguntar bastante. Ler a pergunta antes de apertar Enter é toda a parte do humano, e a mais difícil.
+Este livro fala de três agentes que moram nos computadores do jogo: o que eles fazem, do que precisam e o que pedem para você antes de fazer. E eles pedem bastante. A parte do humano é só ler a pergunta antes de apertar Enter, e por incrível que pareça essa é a parte mais difícil.
 
-Comece pelo que sai do jogo. É curto, e é a única parte deste livro sobre a sua vida real.
+Comece pela página sobre o que sai do jogo. Ela é curta, e é a única deste livro que fala da sua vida real.

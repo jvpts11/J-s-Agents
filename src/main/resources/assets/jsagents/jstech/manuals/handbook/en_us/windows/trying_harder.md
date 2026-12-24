@@ -9,25 +9,37 @@ The same agent can answer you in passing or go at a thing until it is done. Two 
 
 ## Effort
 
-Low, Medium, High, Extra and Max. Pick one under the models, at the top of a window, or with `/effort` in a terminal. The harder it tries, the longer it thinks before it answers, the more steps it takes over one question, and the longer you wait.
+Low, Medium, High, Extra and Max. Pick one under the models, at the top of a window, or with `/effort` in a terminal. The harder it tries, the longer it thinks before it answers, the more steps it takes over one question, and the longer you wait. Left alone, a small or a middle model tries at Medium, and a large one at High.
+
+> [!DEFINE] Step
+> One go of the agent at your question: it reads a file, or runs a command, and looks at what came of it. A question about the weather takes one, and a program that will not build takes dozens.
 
 ## What a larger model gives
 
-A small model answers fast and holds few of its machine's tokens. A large one needs a room full of cards, and this is what they buy:
+A small model answers fast and holds few of its machine's tokens. A large one needs a room full of cards. The models come in four sizes:
+
+- Small: Ode, GFT-6.7-Tiny, Orion-nano and Orion-flash-lite.
+- Middle: Poem, GFT-6.7-Medium and Orion-flash.
+- Large: Masterpiece, Epic, GFT-6.7-Large and Orion-pro.
+- Largest: Legend, GFT-6.9-Big-Chungus and Orion-ultra.
+
+And this is what the cards buy ({{table}}).
 
 Table: What each size of model can do
 
-| Size | Tries up to | Steps for a question | Helpers |
-| --- | --- | --- | --- |
-| Small: Ode, GFT-Tiny, Orion-nano | Medium | 20 | 2 |
-| Middle: Poem, GFT-Medium, Orion-flash | High | 60 | 3 |
-| Large: Masterpiece, Epic, GFT-Large, Orion-pro | Extra | 120 | 5 |
-| The largest: Legend, Big-Chungus, Orion-ultra | Max | 300 | 8 |
+| Size | What it can do |
+| --- | --- |
+| Small | Tries up to Medium, 20 steps, 2 helpers |
+| Middle | Tries up to High, 60 steps, 3 helpers |
+| Large | Tries up to Extra, 120 steps, 5 helpers |
+| Largest | Tries up to Max, 300 steps, 8 helpers |
 
-A larger one also reads more of a file at a time. From High on, a large one has what it changed looked over by a second pair of eyes before it tells you it is done, and mends what they find. You see it in the conversation as Second look.
+The steps are the most one question takes when the model tries its hardest, and the helpers are Brent Code's alone ([](jsagents:brent_code)). A larger model also reads more of a file at a time. From High on, a large one has what it changed looked over by a second pair of eyes before it tells you it is done, and mends what they find. You see it in the conversation as Second look.
 
 > [!NOTE] The real model behind them is the one you set with your provider. Its own effort is set along with the game's, where the provider takes one. For the largest to be worth their room, give them the best real model you have.
 
 > [!CAUTION] Each step is a request to your provider. Max on Big-Chungus may take 300 of them for one question.
+
+Where a server's keys answer, the agent tries no harder than the server's owner lets it, High unless they changed it ([](jsagents:server_keys)).
 
 > [!SEE] jsagents:loading_models, jsagents:providers

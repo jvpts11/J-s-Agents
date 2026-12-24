@@ -5,27 +5,41 @@ icon: jsc:server_rack
 ---
 # Chaves para um servidor inteiro
 
-O dono de um servidor pode fazer com que ele responda por todo jogador que não tem provedor próprio.
+O dono de um servidor pode fazer ele responder por todos os jogadores que não têm um provedor próprio, com uma chave que o dono paga. Ninguém é obrigado: sem ela, o provedor de cada jogador responde direto da máquina dele, e o servidor não manda nada para lugar nenhum.
 
 ## Como configurar
 
-1. Ligue o servidor uma vez: ele escreve o `config/jsagents-server.toml`.
-2. Preencha um provedor para cada modelo, ou um só para todos os de um agente, como os comentários do arquivo explicam.
-3. Ligue o servidor de novo, ou digite `/jsagents reload`.
+Você deve:
 
-O que um jogador pergunta passa então pelo servidor até esse provedor. Nenhuma chave é enviada a jogador nenhum, e um erro diz só de que tipo foi. Um jogador com um provedor próprio para um modelo usa o dele, e o servidor não fica sabendo de nada.
+1. Ligar o servidor uma vez, para ele escrever o `config/jsagents-server.toml`.
+2. Preencher um provedor para cada modelo, ou um só para todos os modelos de um agente, como os comentários do arquivo explicam.
+3. Ligar o servidor de novo, ou digitar `/jsagents reload`. Ele diz por quantos modelos o servidor responde agora, e o que está errado no arquivo, se tiver algo errado.
+
+A partir daí, o que um jogador pergunta passa pelo servidor e vai para esse provedor. A chave não é enviada para jogador nenhum, e quando dá erro, eles só ficam sabendo de que tipo foi. Já o jogador que tem um provedor próprio para um modelo usa o dele, e o servidor nem fica sabendo.
+
+Os comandos `/jsagents` são para operadores de nível 3 para cima, e para o console do servidor.
 
 ## O limite
 
-Cada jogador pode fazer 30 perguntas por hora com as chaves do servidor, não importa quantos passos o agente dê em cada uma. A linha `questions_an_hour` muda isso, e 0 desliga para todos. Os jogadores veem o que lhes resta em Este servidor, na tela dos provedores.
+Cada jogador pode fazer 30 perguntas por hora com as chaves do servidor, não importa quantos passos o agente dê em cada uma. A linha `questions_an_hour` muda esse número, e com 0 ninguém pergunta nada. O jogador vê quantas ainda tem em Servidor, na tela dos provedores.
 
-> [!CAUTION] O que os jogadores perguntam com a sua chave é perguntado em seu nome, e pago por você. O arquivo com a chave é só da máquina do servidor.
+Só que uma pergunta pode ser muito maior que a outra, então o que segura a sua conta de verdade é contado em tokens, somando o que é enviado e o que é respondido:
 
-Uma pergunta de mais de 60 passos conta como mais uma a cada 60 que continua.
+- `tokens_an_hour`: quanto as perguntas de um jogador podem gastar. São três milhões, se você não mudar, e 0 é sem limite.
+- `all_tokens_an_hour`: a mesma coisa para todos os jogadores juntos. Vem em 0, que é sem limite.
+
+O `/jsagents asked` lista quem perguntou quanto na última hora.
+
+> [!CAUTION] O que os jogadores perguntam com a sua chave é perguntado em seu nome, e quem paga é você. O arquivo com a chave não deve sair da máquina do servidor. No lugar da chave, ele também pode apontar para uma variável de ambiente dessa máquina, com um nome que comece com `JSAGENTS_`: `key = "env:JSAGENTS_KEY"`.
+
+Uma pergunta que passa de 60 passos conta como mais uma a cada 60 que ela continua.
 
 ## Esforço, e agentes trabalhando
 
-- `most_effort`: o máximo que um agente se esforça com as suas chaves, seja qual for a escolha do jogador. É alto, se ninguém mudar.
-- `wakes_an_hour`: quantas vezes por hora cada agente deixado trabalhando pode acordar. São 30, se ninguém mudar, e com 0 ninguém deixa nenhum. Eles usam as suas chaves enquanto o jogador está fora.
+- `most_effort`: o máximo que um agente se esforça com as suas chaves, não importa o que o jogador escolheu. Vem em alto.
+- `wakes_an_hour`: quantas vezes por hora cada agente deixado trabalhando pode acordar, seja de quem forem as chaves que respondem por ele. Vem em 30, e com 0 ninguém consegue deixar nenhum. Eles usam as suas chaves enquanto o jogador está fora, se o jogador aceitou isso.
+- `/jsagents duties` lista os agentes trabalhando. Com `pause` ou `retire` e um nome, um endereço ou um jogador, ele pausa ou tira esses agentes.
 
-Para esses jogadores o GFT desenha sozinho: as chaves do servidor não fazem imagens.
+Para esses jogadores o GFT desenha sozinho, porque as chaves do servidor não fazem imagens.
+
+> [!SEE] jsagents:providers, jsagents:at_work

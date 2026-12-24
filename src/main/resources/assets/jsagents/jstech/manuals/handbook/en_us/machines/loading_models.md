@@ -5,19 +5,21 @@ icon: jsc:ai_server
 ---
 # Loading a model
 
-An agent answers on any computer of a network that has one of its models loaded on some machine. The machine can be the very desk you sit at or an AI Server three rooms away.
+A model on a disk only takes up room. Loaded, it sits in the memory of a machine, and from then on every computer of that network has the agent. The machine can be the very desk you sit at or an AI Server three rooms away.
 
 ## How to load one
 
-1. Put the stick or the disk in a computer of the network and copy the model's file, which ends in `.mdl`, to a disk of the machine that will run it.
-2. Install an inference service there, such as vServe, or an AI framework ([](jsc:ai_frameworks)).
-3. Open the Neural Manager, pick the model and press Load ([](jsc:neural_manager)).
+1. Put the stick in a Dock Station ([](jsc:dock_station)), or the disk in a disk slot of a computer of the network, and copy the model's file, which ends in `.mdl`, to a disk of the machine that will run it.
+2. Install on that machine an inference service, such as vServe, or an AI framework ([](jsc:ai_frameworks)). For its graphics cards to do the work, it needs a framework of the Standard on, or OpenCompute beside the service: with the service alone, the processors do it, and slowly.
+3. Open the Neural Manager, pick the model and press Load, then the machine ([](jsc:neural_manager)).
 
-Its weights go into the video memory of the machine's cards, and into its system memory when they do not fit, which is slower. The context window takes what is left: a model found with one of 200K tokens may load on a desk with 16K of it. Orion shows how much it has.
+It worked when the light at the bottom left of the agent's window turns green, with the machine's name beside it.
+
+Its weights go into the video memory of the machine's cards, and into its system memory when they do not fit, which is ten times slower. The context window takes what is left: a model found with one of 200K tokens may load on a desk with 16K of it, and forget sooner what was said. The bar at the top right of Brent's and Orion's windows shows how much it has.
 
 ## How many at once
 
-A conversation holds some of its machine's tokens per tick while it is being answered: one for each million of the model's parameters, so 8,000 for Ode and four million for Big-Chungus. When the machine has none left the next question waits, whoever asked first going first. More cards, or the same model on a second machine, serve more people.
+A conversation holds some of its machine's tokens per tick while it is being answered: one for each million of the model's parameters, so 8,000 for Ode and four million for Big-Chungus ([](jsagents:finding_models)). When the machine has none left the next question waits, whoever asked first going first. More cards, or the same model on a second machine, serve more people.
 
 ## If something goes wrong
 
@@ -29,5 +31,8 @@ A conversation holds some of its machine's tokens per tick while it is being ans
 
 > [!PROBLEM] It is waiting for a machine with room.
 > Others are being answered. The window says how many are before you.
+
+> [!PROBLEM] It says you are next, and your turn never comes.
+> The machine is too slow for the model: it does not make, each tick, the tokens one answer holds. Put the cards to work with a framework, add cards until the weights fit in video memory, or load a smaller model.
 
 > [!SEE] jsagents:finding_models, jsagents:trying_harder
