@@ -35,18 +35,24 @@ What you write to an agent, the in-game files it reads, what its in-game command
 screen when you share it go to the provider you set, and to nobody else. Never your real files, your real screen or
 your name. Before anything is sent for the first time, the game tells you so and waits for your yes.
 
-Your key stays in `config/jsagents-client.toml` on your machine and is never sent to a server. The owner of a server
-may set keys of their own that answer for its players, who are never sent them.
+Your key stays in a folder of your own on your machine, `.jsagents`, apart from the game's: no modpack takes it along,
+and it is never sent to a server. The owner of a server may set keys of their own that answer for its players, who are
+never sent them.
 
-An agent asks before every change it makes and every command it runs, and shows what it would change. What it reads can
-be written by other players, so its question is worth reading.
+## What an agent may do
+
+An agent asks before every change it makes and every command it runs, and shows the whole of what it would do. What it
+reads can be written by other players, and some of them will try to talk to it, so the game never takes their words for
+yours: whatever an agent is given is marked with who wrote it, leaves you gave are asked about again after a stranger's
+words, letters that do not show are written out, and one left at work does no more for a stranger than look at the
+stock. None of that makes a model wise, so the question is still worth reading.
 
 ## Installing
 
 Put these in `mods/`, on NeoForge 21.1.x for Minecraft 1.21.1:
 
 - J's Agents
-- J's Computers, 0.7.0a or newer
+- J's Computers, of the 0.7 line
 - J's Core, at the same version as J's Computers
 
 On a server, both the server and the players need the mod. Builds are on CurseForge.

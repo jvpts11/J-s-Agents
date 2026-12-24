@@ -50,6 +50,8 @@ neoForge {
                 sourceSet = sourceSets.gametest
                 gameDirectory = project.file("run/clienttests/shard-${shard}")
                 programArguments.addAll '--width', '960', '--height', '640'
+                // Where a player's keys, chats and projects are kept: the tests' own, never whoever's runs them.
+                systemProperty 'jsagents.home', project.file("run/clienttests/shard-${shard}/home").absolutePath
                 systemProperty 'jstestkit.clienttests', 'true'
                 systemProperty 'jstestkit.clienttests.shard', "${shard}"
                 systemProperty 'jstestkit.clienttests.shards', '2'
@@ -99,7 +101,7 @@ var generateModMetadata = tasks.register('generateModMetadata', ProcessResources
             minecraft_version_range: minecraft_version_range,
             neo_version            : neo_version,
             loader_version_range   : loader_version_range,
-            jstech_version         : jstech_version,
+            jstech_version_range   : jstech_version_range,
             mod_id                 : mod_id,
             mod_name               : mod_name,
             mod_license            : mod_license,

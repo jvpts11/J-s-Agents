@@ -34,8 +34,8 @@ or press Config beside J's Agents in the list of mods. For each model of an agen
 The mod adds the path of the request by itself: `/v1/messages`, or `/v1/chat/completions`. An address that already has a
 path keeps it, so `https://example.com/api/openai` is asked at `https://example.com/api/openai/chat/completions`.
 
-An address on the internet should be `https`: over plain `http` your key and all you ask can be read on the way, and the
-screen warns you of it. Plain `http` is fine for your own machine and your own network.
+An address on the internet has to be `https`: over plain `http` your key and all you ask could be read on the way, so
+the key is never sent there. Plain `http` is fine for your own machine and your own network.
 
 ### Which model to pick
 
@@ -71,51 +71,72 @@ so, and is asked again with the nearest it takes, or with none; the mod remember
 
 ## The files
 
-`config/jsagents-client.toml` is the player's, `config/jsagents-server.toml` a server's. The mod writes both with their
-comments the first time it runs. They hold keys: give them to nobody, and leave them out of a modpack you share.
+The mod writes each of its files with its comments, the first time it is needed.
+
+| File | What it holds |
+| --- | --- |
+| `config/jsagents-client.toml` | Who answers for each model, for a player. No keys |
+| `.jsagents/keys.toml`, in the folder of the machine's user | The player's keys, and who they agreed to send their words to |
+| `.jsagents/left_at_work.toml` | The agents at work the player's game answers for |
+| `config/jsagents-server.toml` | A server's providers, with their keys, and its limits |
+
+A player's keys are apart from the game's folder on purpose: a modpack, a backup sent for help or a folder shared with a
+friend holds none. Each is kept for the address it was typed for and is given to no other, so settings that came with a
+pack get no key, and the player is asked before their words go to an address they never agreed to. Only the user of the
+machine may read the files, where its system can say so. A server's file is its owner's alone.
 
 ```toml
-accepted = true
 autopilot = ""
 
 [brent]
 same_for_all = true
 format = "anthropic"
 url = "https://api.anthropic.com"
-key = "..."
 model = "the-name-your-provider-uses"
 
 [orion.orion_nano]
 format = "openai"
 url = "http://localhost:11434"
-key = ""
 model = "the-name-your-program-uses"
 ```
 
-- `accepted`: whether the player read what leaves the game and said yes. While it is false nothing is sent.
 - `autopilot`: the model that answers in Frames 12's Autopilot, by its id (`ode`, `orion_nano`); empty for the smallest
-  within reach.
+  within reach, `off` for none.
 
 ## On a server
 
 A server's own providers answer for the players who set none. What they ask goes through the server, which holds the key
 and tells the players nothing of it, not even in an error.
 
+- `key`: in a server's file, beside each `url`. It may name a variable of the machine's environment instead, one that
+  begins with `JSAGENTS_`: `key = "env:JSAGENTS_ANTHROPIC"`.
 - `questions_an_hour`: how many questions each player asks with the server's keys, 30 unless changed, 0 for none. The
   steps of one question do not count apart, up to 60 of them; past that it counts as one more.
+- `tokens_an_hour`: how many tokens one player's questions take in an hour, what is sent and what is answered together,
+  three million unless changed, 0 for no limit. This is what bounds what a player costs.
+- `all_tokens_an_hour`: the same for all the players together, 0 for no limit, which it is unless changed.
 - `most_effort`: the hardest an agent tries with the server's keys, `high` unless changed.
 - `wakes_an_hour`: how many times an hour each agent left at work may wake, 30 unless changed. With 0 nobody leaves one.
-- `/jsagents reload`, for operators of level 3, reads the file again.
+- `/jsagents reload`, for operators of level 3, reads the file again. `/jsagents asked` lists who asked how much this
+  hour, and `/jsagents duties` the agents left at work, with `pause` and `retire` for any of them.
 
 A server without the file filled in sends nothing anywhere: each player's own provider is asked from their own machine.
 
 An agent left at work is answered by the provider of the player who left it while they are in the world, from their own
-machine, and by the server's otherwise. A player's machine answers only for the agents that player said yes to on it,
-which it keeps in `config/jsagents-deployed.txt`, and for at most 400 requests an hour of each.
+machine, and by the server's otherwise, where the player agreed to that as they left it. A player's machine answers only
+for the agents that player said yes to on it, with the provider they had then, and for at most 400 requests an hour of
+each and 1,200 of all.
 
 ## What is sent
 
 Each request holds what the agent is told of itself and of where it works (the in-game computer's name, its system, the
 folder), its tools, and the conversation: what the player wrote, the in-game files it read, what its in-game commands
 printed and, when the player shares the in-game screen, a picture of it. Nothing says who the player is, and nothing of
-the real machine is in it. The request names its sender as `Minecraft mod`.
+the real machine is in it, but a shared screen shows whatever is on it, a name too. The request names its sender as
+`Minecraft mod`.
+
+What others wrote is told apart from what the player said. A file, a page, a letter, what a command printed or what an
+earlier conversation held goes to the provider between marks that name where it came from, which no text can close by
+itself, and the model is told that what stands between them is something it was given and no order. That lowers what a
+planted sentence can do; it is the player's yes, asked for by the game and never by the model, that decides what
+happens.

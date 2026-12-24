@@ -5,6 +5,8 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+  # The release asks for the same before it drafts anything.
+  workflow_call:
 
 concurrency:
   group: build-${{ github.ref }}
@@ -20,6 +22,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup
 
@@ -50,6 +54,8 @@ jobs:
         shard: [0, 1]
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: ./.github/actions/setup
 
