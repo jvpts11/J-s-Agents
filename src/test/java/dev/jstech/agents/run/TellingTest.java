@@ -15,6 +15,11 @@ import org.junit.jupiter.api.Test;
 class TellingTest {
 
     @Test
+    void brief_ofASearchSaysWhere() {
+        assertEquals("\"password\" in C:/", Telling.brief(new Act.SearchFiles("C:/", "password"), "C:/work"));
+    }
+
+    @Test
     void brief_namesAPathAsItReadsFromTheFolder() {
         assertEquals("shop", Telling.brief(new Act.ListFiles("."), "C:/work/shop"));
         assertEquals("C:/", Telling.brief(new Act.ListFiles(""), "C:/"));

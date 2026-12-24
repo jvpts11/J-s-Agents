@@ -47,21 +47,22 @@ class PermissionsTest {
 
     @Test
     void forGood_letsThroughOnlyTheCommandsNamed() {
-        permissions.forGood(new Act.RunCommand("sigma build --check"));
-
-        assertFalse(permissions.asks(new Act.RunCommand("sigma run shop")));
-        assertTrue(permissions.asks(new Act.RunCommand("sigma build; rm -rf /")));
-        assertTrue(permissions.asks(new Act.RunCommand("sigma build && rm x")));
+        permissions.forGood(new Act.RunCommand("dir /s"));
+        assertFalse(permissions.asks(new Act.RunCommand("dir notes")));
+        assertTrue(permissions.asks(new Act.RunCommand("dir; rm -rf /")));
+        assertTrue(permissions.asks(new Act.RunCommand("dir && rm x")));
         assertTrue(permissions.asks(new Act.RunCommand("rm x")));
+        // What builds and runs what it wrote itself is asked about each time.
+        assertFalse(Permissions.canBeForGood(new Act.RunCommand("sigma build --check")));
     }
 
     @Test
     void forGood_neverCoversALineThatHidesAnother() {
-        permissions.forGood(new Act.RunCommand("echo $(rm x) > y"));
-
+        permissions.forGood(new Act.RunCommand("echo hello"));
+        assertFalse(permissions.asks(new Act.RunCommand("echo hello")));
         assertTrue(permissions.asks(new Act.RunCommand("echo $(cat z)")));
         assertTrue(permissions.asks(new Act.RunCommand("echo hello > notes.txt")));
-        assertFalse(permissions.asks(new Act.RunCommand("echo hello")));
+        assertFalse(Permissions.canBeForGood(new Act.RunCommand("echo $(rm x) > y")));
     }
 
     @Test
@@ -86,7 +87,8 @@ class PermissionsTest {
         assertEquals("/home/player/b.txt", Paths.in("/home/player/shop", "../b.txt"));
         assertEquals("C:/Users/x", Paths.in("C:/", "C:\\Users\\.\\x"));
         assertEquals("C:/a", Paths.in("C:/", "a"));
-        assertEquals("~/a", Paths.in("/home/player", "~/b/../a"));
+        assertEquals("~/a", Paths.in("/home/player", "~/a"));
+        assertEquals("/home/steve/a", Paths.in("/home/player", "~/b/../a", "/home/steve"));
         assertEquals("Pages/Index.blz", Paths.from("/home/player/shop", "/home/player/shop/Pages/Index.blz"));
         assertEquals("/home/player/shop2/a", Paths.from("/home/player/shop", "/home/player/shop2/a"));
         assertEquals("/", Paths.tidy("/../.."));
@@ -96,15 +98,54 @@ class PermissionsTest {
     void folder_letsItWriteThereAndNowhereElse() {
         final Permissions leave = new Permissions("C:/agents/keeper");
         leave.folder("C:/agents/keeper");
-        leave.commands(List.of("iql query", "IQL Send", CommandWords.HIDDEN));
-
+        leave.commands(List.of("iql query", "IQL Send 'B'", CommandWords.HIDDEN));
         assertFalse(leave.asks(new Act.WriteFile("C:/agents/keeper/notes.md", "a")));
         assertTrue(leave.asks(new Act.WriteFile("C:/agents/keeper/../other/notes.md", "a")));
         assertTrue(leave.asks(new Act.EditFile("C:/shop.sgs", "a", "b")));
         assertFalse(leave.asks(new Act.RunCommand("iql QUERY items")));
         assertFalse(leave.asks(new Act.RunCommand("iql SEND 64 dirt TO NETWORK 'B'")));
+        assertTrue(leave.asks(new Act.RunCommand("iql SEND 64 dirt TO NETWORK 'Thief'")));
+        assertTrue(leave.asks(new Act.RunCommand("iql SEND ALL TO NETWORK 'B'")));
         assertTrue(leave.asks(new Act.RunCommand("iql SELECT 64 dirt")));
         assertTrue(leave.asks(new Act.RunCommand("iql QUERY items > all.txt")));
+    }
+
+    @Test
+    void wary_leavesOnlyALookAtTheStockUntilThePlayerSpeaks() {
+        final Permissions leave = new Permissions("C:/agents/keeper");
+        leave.folder("C:/agents/keeper");
+        leave.commands(List.of("iql query", "iql send 'b'"));
+        leave.letters();
+        leave.wary(true);
+        assertFalse(leave.asks(new Act.RunCommand("iql QUERY items")));
+        assertFalse(leave.asks(new Act.ReadFile("C:/agents/keeper/notes.md", 0, 0)));
+        assertTrue(leave.asks(new Act.RunCommand("iql SEND 64 dirt TO NETWORK 'B'")));
+        assertTrue(leave.asks(new Act.WriteFile("C:/agents/keeper/notes.md", "a")));
+        assertTrue(leave.asks(new Act.AskAgent("other@pc", "pass it on")));
+        leave.forGood(new Act.WriteFile("C:/agents/keeper/notes.md", "a"));
+        assertFalse(leave.asks(new Act.WriteFile("C:/agents/keeper/notes.md", "b")), "what is said since counts");
+        assertTrue(leave.asks(new Act.RunCommand("iql SEND 64 dirt TO NETWORK 'B'")));
+        leave.wary(false);
+        assertFalse(leave.asks(new Act.RunCommand("iql SEND 64 dirt TO NETWORK 'B'")));
+    }
+
+    @Test
+    void known_runsNoFileNamedAsACommandIs() {
+        final Permissions leave = new Permissions("");
+        leave.commands(List.of("ls"));
+        leave.known(List.of("dir", "del"));
+        assertTrue(leave.asks(new Act.RunCommand("ls")), "on a system without it, ls is whatever ls.bat holds");
+        leave.known(List.of("ls"));
+        assertFalse(leave.asks(new Act.RunCommand("ls")));
+    }
+
+    @Test
+    void kept_talksAndTheSystemAreNoPartOfAFolderAroundThem() {
+        final Permissions leave = new Permissions("/home/player");
+        leave.edits(true);
+        assertTrue(leave.asks(new Act.ReadFile("/home/player/.gft/chats/a-0.jsonl", 0, 0)));
+        assertTrue(leave.asks(new Act.WriteFile("/etc/hosts", "x")));
+        assertFalse(leave.asks(new Act.WriteFile("/home/player/a.txt", "x")));
     }
 
     @Test

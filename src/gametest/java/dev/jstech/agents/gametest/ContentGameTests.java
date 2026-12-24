@@ -12,6 +12,7 @@ import dev.jstech.agents.content.AgentsContent;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.model.AgentModels;
 import dev.jstech.agents.model.Brand;
+import dev.jstech.agents.model.Grade;
 import dev.jstech.agents.run.Prompts;
 import dev.jstech.agents.yard.AgentsYard;
 import dev.jstech.agents.yard.YardSetup;
@@ -24,7 +25,10 @@ import dev.jstech.testkit.gametest.GameTestPlayers;
 import dev.jstech.testkit.gametest.ScenarioBuilder;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -89,6 +93,23 @@ public final class ContentGameTests {
         helper.assertTrue(share(helper, "jsc:chests/abandoned/hyperscale_datacenter/exa_vault") > 0.25,
                 "and its vault more often");
         helper.assertTrue(share(helper, "minecraft:chests/simple_dungeon") == 0.0, "and a dungeon never");
+        helper.succeed();
+    }
+
+    /** The largest are rare, and still somebody who goes on looking finds each: one campus holds a single such vault. */
+    @GameTest(template = YardSetup.ARENA)
+    public static void models_ofTheLargestAreWorthLookingFor(final GameTestHelper helper) {
+        final Map<String, Integer> found = new TreeMap<>();
+        for (int i = 0; i < CHESTS; i++) {
+            drawn(helper, ResourceLocation.parse("jsc:chests/abandoned/hyperscale_datacenter/exa_vault")).stream()
+                    .map(ContentGameTests::carried).filter(Objects::nonNull)
+                    .forEach(name -> found.merge(name, 1, Integer::sum));
+        }
+        for (final AgentModel model : AgentModels.ALL) {
+            final double share = (double) found.getOrDefault(model.shown(), 0) / CHESTS;
+            helper.assertTrue(model.grade() != Grade.HUGE || share > 0.05, "one vault in twenty at the least has "
+                    + model.shown() + ": " + found);
+        }
         helper.succeed();
     }
 

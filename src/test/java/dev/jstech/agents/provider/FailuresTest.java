@@ -32,12 +32,12 @@ class FailuresTest {
     void of_readsTheSpendLimitFromItsCode() {
         assertEquals(Failure.Kind.NO_CREDIT, Failures.of(429, "{\"type\":\"error\",\"error\":{\"type\":"
                 + "\"rate_limit_error\",\"message\":\"m\",\"details\":{\"error_code\":"
-                + "\"enforced_spend_limit_reached\"}}}").kind());
+                + "\"enforced_spend_limit_reached\"}}}").failure().kind());
     }
 
     @Test
     void of_saysNothingOfAPageThatIsNoJson() {
-        final Failure failure = Failures.of(502, "<html>bad gateway</html>");
+        final Failure failure = Failures.of(502, "<html>bad gateway</html>").failure();
 
         assertEquals(Failure.Kind.BROKEN, failure.kind());
         assertTrue(failure.detail().isEmpty());
@@ -45,13 +45,15 @@ class FailuresTest {
 
     @Test
     void hiding_takesTheKeyOutOfTheProvidersWords() {
-        final Failure failure = Failures.of(401, "{\"error\":{\"message\":\"Incorrect key: sk-12345\"}}");
+        final Failure failure = Failures.of(401, "{\"error\":{\"message\":\"Incorrect key: sk-12345\"}}")
+                .failure();
 
         assertFalse(failure.hiding("sk-12345").detail().contains("sk-12345"));
         assertEquals(failure.detail(), failure.hiding("").detail());
     }
 
     private static Failure.Kind kind(final int status, final String type, final String words) {
-        return Failures.of(status, "{\"error\":{\"type\":\"" + type + "\",\"message\":\"" + words + "\"}}").kind();
+        return Failures.of(status, "{\"error\":{\"type\":\"" + type + "\",\"message\":\"" + words + "\"}}").failure()
+                .kind();
     }
 }

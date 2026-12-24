@@ -43,7 +43,7 @@ public final class HandbookGameTests {
     private static final String BOOK = "jsagents:handbook";
     private static final String PORTUGUESE = "pt_br";
     /* A page named in a sentence or at a page's end. */
-    private static final Pattern LINK = Pattern.compile("\\]\\((js[a-z]*:[a-z_]+)\\)|(?:SEE\\] |, )(js[a-z]*:[a-z_]+)");
+    private static final Pattern LINK = Pattern.compile("\\]\\((js[a-z]*:[a-z0-9_]+)\\)|(?:SEE\\] |, )(js[a-z]*:[a-z0-9_]+)");
 
     private HandbookGameTests() {
     }

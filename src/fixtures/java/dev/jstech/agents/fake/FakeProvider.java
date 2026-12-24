@@ -25,10 +25,13 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * A provider for the tests, on this machine alone: it answers what it was told to, in whichever of the two forms it is
- * asked, and remembers what it was asked. No test ever reaches a real provider.
+ * asked, and remembers what it was asked. It takes only what the real ones take: a question that breaks a rule both
+ * forms share is refused as they refuse it, since what passes here and not there breaks a player's conversation for
+ * good. No test ever reaches a real provider.
  */
 public final class FakeProvider implements AutoCloseable {
 
@@ -36,6 +39,7 @@ public final class FakeProvider implements AutoCloseable {
     private final Voice everybody = new Voice("");
     private final List<Voice> voices = new CopyOnWriteArrayList<>();
     private final List<Asked> asked = new CopyOnWriteArrayList<>();
+    private final AtomicInteger ids = new AtomicInteger();
     private volatile byte[] picture = {};
 
     private static final String LOOPBACK = "127.0.0.1";
@@ -186,17 +190,25 @@ public final class FakeProvider implements AutoCloseable {
     private void answer(final HttpExchange exchange) throws IOException {
         try (exchange) {
             final String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            final JsonObject question = JsonParser.parseString(body).getAsJsonObject();
             asked.add(new Asked(exchange.getRequestURI().getPath(), Map.copyOf(exchange.getRequestHeaders()),
-                    JsonParser.parseString(body).getAsJsonObject()));
+                    question));
             if (exchange.getRequestURI().getPath().endsWith("/images/generations")) {
                 whole(exchange, 200, "{\"data\":[{\"b64_json\":\"" + Base64.getEncoder().encodeToString(picture)
                         + "\"}]}");
                 return;
             }
+            final String broken = Rules.broken(question);
+            if (!broken.isEmpty()) {
+                whole(exchange, 400, "{\"error\":{\"type\":\"invalid_request_error\",\"message\":" + quoted(broken)
+                        + "}}");
+                return;
+            }
             final Reply next = voices.stream().filter(voice -> told(body).contains(voice.marker)).findFirst()
                     .orElse(everybody).replies.poll();
-            final Reply reply = next == null ? new Reply("I have nothing to say.", "", List.of(), 200, "", 0L, false)
-                    : next;
+            // Asked once more than it was told of: what costs a player money is never let pass unseen.
+            final Reply reply = next == null ? new Reply("", "", List.of(), 418, "{\"error\":{\"message\":"
+                    + "\"nobody told this test's provider what to answer\"}}", 0L, false) : next;
             if (reply.status() != 200) {
                 whole(exchange, reply.status(), reply.error());
                 return;
@@ -230,7 +242,7 @@ public final class FakeProvider implements AutoCloseable {
         exchange.getResponseBody().write(bytes);
     }
 
-    private static List<String> anthropic(final Reply reply) {
+    private List<String> anthropic(final Reply reply) {
         final List<String> out = new ArrayList<>();
         out.add(named("message_start", "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[],"
                 + "\"usage\":{\"input_tokens\":25,\"cache_read_input_tokens\":100,\"output_tokens\":1}}}"));
@@ -253,7 +265,8 @@ public final class FakeProvider implements AutoCloseable {
             out.add(shut(at++));
         }
         for (final Act act : reply.acts()) {
-            out.add(opened(at, "{\"type\":\"tool_use\",\"id\":\"toolu_" + at + "\",\"name\":" + quoted(act.tool())
+            out.add(opened(at, "{\"type\":\"tool_use\",\"id\":\"toolu_" + ids.incrementAndGet()
+                    + "\",\"name\":" + quoted(act.tool())
                     + ",\"input\":{}}"));
             for (final String some : pieces(act.input())) {
                 out.add(grew(at, "{\"type\":\"input_json_delta\",\"partial_json\":" + quoted(some) + "}"));
@@ -266,7 +279,7 @@ public final class FakeProvider implements AutoCloseable {
         return out;
     }
 
-    private static List<String> openAi(final Reply reply) {
+    private List<String> openAi(final Reply reply) {
         final List<String> out = new ArrayList<>();
         if (!reply.thought().isEmpty()) {
             out.add(delta("{\"reasoning_content\":" + quoted(reply.thought()) + "}"));
@@ -279,7 +292,8 @@ public final class FakeProvider implements AutoCloseable {
         }
         for (int i = 0; i < reply.acts().size(); i++) {
             final Act act = reply.acts().get(i);
-            out.add(delta("{\"tool_calls\":[{\"index\":" + i + ",\"id\":\"call_" + i + "\",\"type\":\"function\","
+            out.add(delta("{\"tool_calls\":[{\"index\":" + i + ",\"id\":\"call_" + ids.incrementAndGet()
+                    + "\",\"type\":\"function\","
                     + "\"function\":{\"name\":" + quoted(act.tool()) + ",\"arguments\":\"\"}}]}"));
             for (final String some : pieces(act.input())) {
                 out.add(delta("{\"tool_calls\":[{\"index\":" + i + ",\"function\":{\"arguments\":" + quoted(some)

@@ -8,6 +8,9 @@
 package dev.jstech.agents.yard;
 
 import dev.jstech.agents.JsAgents;
+import dev.jstech.computers.api.machine.Computers;
+import dev.jstech.computers.menu.CommandPromptMenu;
+import dev.jstech.computers.os.ConsoleIdentity;
 import dev.jstech.testkit.gametest.GameTestPlayers;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
@@ -37,6 +40,19 @@ public final class Listener implements AutoCloseable {
 
     public UUID id() {
         return player.getUUID();
+    }
+
+    /** Has them stand at the prompt of that yard's computer, as whoever has a command typed on it does. */
+    public Listener sits(final AgentsYard yard) {
+        player.moveTo(yard.screen().blockPos().getCenter());
+        player.containerMenu = new CommandPromptMenu(1, player.getInventory(), yard.screen(), yard.host(), null,
+                ConsoleIdentity.NONE, 0L, 0);
+        if (!Computers.isAt(player, yard.open().address())) {
+            throw new GameTestAssertException("they are not at it: open " + player.containerMenu.stillValid(player)
+                    + ", " + yard.host() + " against " + yard.open().address() + ", at " + player.position() + " of "
+                    + player.level().dimension().location() + ", " + player.containerMenu);
+        }
+        return this;
     }
 
     /** Everything of that kind it was told, the oldest first. */

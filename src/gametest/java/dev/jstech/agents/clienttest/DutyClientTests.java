@@ -34,8 +34,8 @@ public final class DutyClientTests {
             Write what you sent in notes.md: the day, how many and what the network said. When the North Works \
             answers that its yard is full, send nothing for two days and say so there.\\n\
             Once a day ask stock-keeper@pc-1.north-works.com how much iron they hold, and keep the answer too.\\n\
-            Report only when a statement fails twice.","every_minutes":10,"takes_letters":true,\
-            "commands":["iql query","iql send"]}""";
+            Report only when a statement fails twice.","every_minutes":10,"letters_from":"network",\
+            "commands":["iql query","iql send 'North Works'"]}""";
 
     private DutyClientTests() {
     }
@@ -54,9 +54,10 @@ public final class DutyClientTests {
                 .clicks(DutyTexts.effort(Effort.LOW))
                 .then(() -> test.assertTrue(window().effort() == Effort.LOW, "Low is picked: " + window().effort()))
                 .shot("effort-low")
+                // What is picked puts the menu away.
+                .clicks(ODE)
                 .clicks(DutyTexts.effort(Effort.MAX))
                 .then(() -> test.assertTrue(window().effort() == Effort.LOW, "a small model does no more than it can"))
-                .clicks(ODE)
                 .then(() -> Opened.window().say("Hello"))
                 .until(() -> !window().run().busy() && !window().run().entries().isEmpty(), "the answer to be over",
                         DutyClientTests::told)
@@ -140,6 +141,9 @@ public final class DutyClientTests {
                 .then(() -> test.type("1"))
                 .shot("terminal-agent")
                 .then(() -> test.type("3"))
+                .then(() -> test.assertTrue(code().duties().all().size() == 1, "one digit only asks whether it is meant"))
+                .shot("terminal-sure")
+                .then(() -> test.type("2"))
                 .until(() -> code().duties().all().isEmpty(), "it to be taken off",
                         () -> code().duties().all().toString());
     }

@@ -11,6 +11,7 @@ import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.client.link.Links;
 import dev.jstech.agents.client.window.FirstRunScreen;
 import dev.jstech.agents.client.window.ProvidersScreen;
+import dev.jstech.agents.fake.FakeProvider;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.model.AgentModels;
 import dev.jstech.agents.model.Brand;
@@ -40,14 +41,18 @@ public final class ProvidersClientTests {
     @ClientTest(timeoutTicks = 9_000)
     public static void firstRun_tellsWhatLeavesAndSetsAProviderUp(final ClientTestHelper test) {
         final Desk desk = new Desk(test).sits("ode");
+        final FakeProvider[] came = new FakeProvider[1];
         desk.provider().says("yes").says("Hello! What are we building?");
         desk.then(() -> {
-                    Links.book().accepted(false);
-                    Links.book().own(ODE, Provider.NONE);
+                    // Settings that came with a pack: somebody else's address, which nobody told the player of.
+                    came[0] = new FakeProvider();
+                    Links.book().own(ODE, new Provider(WireFormat.ANTHROPIC, came[0].url(), "", "their-model", ""));
                 })
                 .opens(Brand.BRENT);
         test.thenAwaitScreen(FirstRunScreen.class, Desk.WAIT);
         desk.shot("first-run")
+                .then(() -> test.assertTrue(test.screen(FirstRunScreen.class).find(came[0].url().substring(7))
+                        .isPresent(), "who gets it is named"))
                 .then(() -> click(test, test.screen(FirstRunScreen.class).find(said("jsagents.first.not_now"))));
         test.thenAwaitScreen(DesktopScreen.class, Desk.WAIT);
         desk.until(() -> Desk.serves(ODE), "the model to be served", () -> "it is not")
@@ -56,11 +61,12 @@ public final class ProvidersClientTests {
                         ProvidersClientTests::told)
                 .shot("not-accepted")
                 .then(() -> {
-                    test.assertTrue(desk.provider().asked().isEmpty(), "nothing left the game");
-                    FirstRunScreen.open(Brand.BRENT, Opened.window().session().link());
+                    test.assertTrue(came[0].asked().isEmpty(), "nothing left the game");
+                    came[0].close();
+                    FirstRunScreen.open(Brand.BRENT, ODE, Opened.window().session().link());
                 });
         test.thenAwaitScreen(FirstRunScreen.class, Desk.WAIT);
-        desk.then(() -> click(test, test.screen(FirstRunScreen.class).find(said("jsagents.first.set_up"))));
+        desk.then(() -> click(test, test.screen(FirstRunScreen.class).find(said("jsagents.first.another"))));
         test.thenAwaitScreen(ProvidersScreen.class, Desk.WAIT);
         desk.shot("providers-empty")
                 .then(() -> test.screen(ProvidersScreen.class).write(ODE, new Provider(WireFormat.ANTHROPIC,

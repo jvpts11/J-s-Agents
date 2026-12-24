@@ -44,7 +44,7 @@ class ProviderClientTest {
     void open() {
         fake = new FakeProvider();
         client = new ProviderClient(new ProviderClient.Patience(Duration.ofSeconds(2), Duration.ofSeconds(5),
-                Duration.ofMillis(400), Duration.ofMillis(5), 3));
+                Duration.ofMillis(400), Duration.ofSeconds(20), Duration.ofMillis(5), 3));
     }
 
     @AfterEach
@@ -158,7 +158,8 @@ class ProviderClientTest {
         final Answer first = ask(WireFormat.OPENAI, said("look")).answer();
 
         ask(WireFormat.OPENAI, new Question("who", List.of(Message.said("look"), first.message(),
-                new Message(Role.PLAYER, List.of(new Piece.Came("call_0", "no such folder", true)))), List.of(LIST),
+                new Message(Role.PLAYER, List.of(new Piece.Came(first.message().asks().getFirst().id(),
+                        "no such folder", true)))), List.of(LIST),
                 100, Effort.HIGH));
 
         final JsonArray messages = fake.last().body().getAsJsonArray("messages");

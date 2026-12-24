@@ -13,10 +13,12 @@ import dev.jstech.agents.fake.FakeProvider;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.model.AgentModels;
 import dev.jstech.agents.model.Effort;
+import dev.jstech.agents.net.At;
 import dev.jstech.agents.net.RelayOver;
 import dev.jstech.agents.net.RelayPart;
 import dev.jstech.agents.net.RelayWords;
 import dev.jstech.agents.net.Standing;
+import dev.jstech.agents.net.TakeTurn;
 import dev.jstech.agents.provider.Failure;
 import dev.jstech.agents.provider.Provider;
 import dev.jstech.agents.provider.WireFormat;
@@ -204,7 +206,7 @@ public final class RelayGameTests {
     /* Takes a turn and sends the question over in that many parts, as the player's game does a long one. */
     private static void ask(final AgentsYard yard, final Listener player, final UUID turn, final UUID about,
                             final String words, final int parts) {
-        server().turns().take(player.player(), yard.open(), turn, ODE.id());
+        server().turns().take(player.player(), yard.open(), new TakeTurn(At.of(yard.open()), turn, ODE.id()));
         final byte[] whole = TalkJson.write(new Question("You are a test.", List.of(Message.said(words)), List.of(),
                 100, Effort.MEDIUM)).getBytes(StandardCharsets.UTF_8);
         for (int part = 0; part < parts; part++) {

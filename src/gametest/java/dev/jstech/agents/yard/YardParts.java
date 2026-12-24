@@ -10,7 +10,6 @@ package dev.jstech.agents.yard;
 import dev.jstech.computers.hardware.CoolerSpec;
 import dev.jstech.computers.hardware.CpuSpec;
 import dev.jstech.computers.hardware.DiskSpec;
-import dev.jstech.computers.hardware.IExpansionCardSpec;
 import dev.jstech.computers.hardware.MotherboardSpec;
 import dev.jstech.computers.hardware.PsuSpec;
 import dev.jstech.computers.hardware.RamSpec;
@@ -49,13 +48,6 @@ final class YardParts {
         return best(item -> HardwareRegistry.ram(new ItemStack(item)) instanceof RamSpec ram
                         && spec.acceptedRam().contains(ram.generation()) && ram.era() == spec.era(),
                 item -> HardwareRegistry.ram(new ItemStack(item)).bufferItems(), "memory");
-    }
-
-    static Item cardFor(final Item board, final Class<? extends IExpansionCardSpec> kind) {
-        final MotherboardSpec spec = HardwareRegistry.board(new ItemStack(board));
-        return best(item -> kind.isInstance(HardwareRegistry.card(new ItemStack(item)))
-                && inEra(item, spec.era()) && spec.slotAt(0) != null
-                && spec.slotAt(0).takes(HardwareRegistry.card(new ItemStack(item))), item -> 0L, "card");
     }
 
     static Item psuFor(final Era era) {

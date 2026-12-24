@@ -10,14 +10,18 @@ package dev.jstech.agents.gametest;
 import dev.jstech.agents.JsAgents;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.model.AgentModels;
+import dev.jstech.agents.net.At;
 import dev.jstech.agents.net.Standing;
+import dev.jstech.agents.net.TakeTurn;
 import dev.jstech.agents.net.TurnStands;
 import dev.jstech.agents.server.AgentsServer;
+import dev.jstech.agents.server.Serving;
 import dev.jstech.agents.yard.AgentsYard;
 import dev.jstech.agents.yard.Listener;
 import dev.jstech.agents.yard.YardSetup;
 import dev.jstech.computers.api.ai.ITokenLease;
 import dev.jstech.computers.api.ai.LanguageModels;
+import dev.jstech.computers.api.ai.LoadedLanguageModel;
 import dev.jstech.testkit.gametest.ScenarioBuilder;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,8 +61,8 @@ public final class TurnGameTests {
                     for (int room = yard.loaded(ODE).roomFor(); room > 0; room--) {
                         talks.add(LanguageModels.hold(yard.loaded(ODE), "somebody else").orElseThrow());
                     }
-                    server().turns().take(first.player(), yard.open(), ones, ODE.id());
-                    server().turns().take(second.player(), yard.open(), others, ODE.id());
+                    takes(first, yard, ones, ODE.id());
+                    takes(second, yard, others, ODE.id());
                     told(helper, first, ones, TurnStands.WAITS, 0);
                     told(helper, second, others, TurnStands.WAITS, 1);
                     helper.assertTrue(!server().turns().holds(first.id(), ones), "waiting is not holding");
@@ -96,15 +100,15 @@ public final class TurnGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(yard.stands(), "the computer comes up on its network"))
                 .thenExecute(() -> {
-                    server().turns().take(player.player(), yard.open(), none, LEGEND.id());
+                    takes(player, yard, none, LEGEND.id());
                     told(helper, player, none, TurnStands.NOT_SERVED, 0);
-                    server().turns().take(player.player(), yard.open(), none, "nobody");
+                    takes(player, yard, none, "nobody");
                     told(helper, player, none, TurnStands.NOT_SERVED, 0);
                     yard.load(ODE);
                 })
                 .thenWaitUntil(() -> helper.assertTrue(yard.loaded(ODE) != null, "the model is loaded"))
                 .thenExecute(() -> {
-                    server().turns().take(player.player(), yard.open(), turn, ODE.id());
+                    takes(player, yard, turn, ODE.id());
                     told(helper, player, turn, TurnStands.GRANTED, 0);
                     yard.unload(ODE);
                 })
@@ -129,6 +133,10 @@ public final class TurnGameTests {
                     helper.assertTrue(window >= 4_096L && window < ODE.window(), "with a part of its window: "
                             + window);
                     helper.assertTrue(yard.loaded(ODE).roomFor() > 0, "and room to talk");
+                    final LoadedLanguageModel here = yard.loaded(ODE);
+                    helper.assertTrue(!Serving.tooSlow(List.of(here)), "it is fast enough for an answer");
+                    helper.assertTrue(Serving.tooSlow(List.of(new LoadedLanguageModel(here.model(), here.computer(),
+                            here.window(), here.model().tokens() - 1L, 0L))), "and one that never is says so");
                 })
                 .thenSucceed();
     }
@@ -144,7 +152,9 @@ public final class TurnGameTests {
                     server().tellStanding(player.player(), yard.open());
                     final Standing before = player.must(Standing.class);
                     helper.assertTrue(before.networked() && before.served().isEmpty() && before.system()
-                            .equals("Frames 12") && before.host().equals(yard.host()), "nothing is served yet: "
+                            .equals("Frames 12") && before.host().equals(yard.host()) && before.at().is(yard.open())
+                            && before.commands().contains("dir") && !before.commands().contains("ls"),
+                            "nothing is served yet, and its prompt says what it knows: "
                             + before);
                     helper.assertTrue(before.home().startsWith("C:/") && before.documents().startsWith(before.home())
                             && before.pictures().startsWith(before.home()), "with the person's folders: "
@@ -161,6 +171,10 @@ public final class TurnGameTests {
                     player.close();
                 })
                 .thenSucceed();
+    }
+
+    private static void takes(final Listener player, final AgentsYard yard, final UUID turn, final String model) {
+        server().turns().take(player.player(), yard.open(), new TakeTurn(At.of(yard.open()), turn, model));
     }
 
     private static AgentsServer server() {

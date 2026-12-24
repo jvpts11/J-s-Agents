@@ -7,14 +7,10 @@
  */
 package dev.jstech.agents.clienttest;
 
+import dev.jstech.agents.client.JsAgentsClient;
 import dev.jstech.agents.client.terminal.CodeTerminal;
 import dev.jstech.agents.client.terminal.TomeTerminal;
 import dev.jstech.agents.client.window.AgentWindow;
-import dev.jstech.agents.content.AgentsContent;
-import dev.jstech.agents.model.Brand;
-import dev.jstech.computers.api.client.DesktopApps;
-import dev.jstech.computers.api.client.TerminalPrograms;
-import dev.jstech.computers.host.IHostAddress;
 
 /** The agents' programs opened last, for a test to look into; each is the very one the player's click opens. */
 final class Opened {
@@ -27,21 +23,15 @@ final class Opened {
     }
 
     static void remember() {
-        for (final Brand brand : Brand.values()) {
-            DesktopApps.register(AgentsContent.window(brand), false, (host, monitor, desktop) -> {
-                window = new AgentWindow(IHostAddress.of(host), brand);
-                return window;
-            });
-        }
-        for (final Brand brand : new Brand[] {Brand.BRENT, Brand.ORION}) {
-            TerminalPrograms.register(AgentsContent.terminal(brand), () -> {
-                code = new CodeTerminal(brand);
-                return code;
-            });
-        }
-        TerminalPrograms.register(AgentsContent.terminal(Brand.GFT), () -> {
-            tome = new TomeTerminal();
-            return tome;
+        JsAgentsClient.onOpened(program -> {
+            switch (program) {
+                case AgentWindow opened -> window = opened;
+                case CodeTerminal opened -> code = opened;
+                case TomeTerminal opened -> tome = opened;
+                default -> {
+                    // Nothing a test looks for.
+                }
+            }
         });
     }
 

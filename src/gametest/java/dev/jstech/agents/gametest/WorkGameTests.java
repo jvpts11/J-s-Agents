@@ -9,8 +9,10 @@ package dev.jstech.agents.gametest;
 
 import dev.jstech.agents.JsAgents;
 import dev.jstech.agents.net.AskStanding;
+import dev.jstech.agents.net.At;
 import dev.jstech.agents.net.DoWork;
 import dev.jstech.agents.net.WorkDone;
+import dev.jstech.agents.run.IHands;
 import dev.jstech.agents.server.AgentsServer;
 import dev.jstech.agents.yard.AgentsYard;
 import dev.jstech.agents.yard.Listener;
@@ -62,7 +64,7 @@ public final class WorkGameTests {
                     does(helper, yard, player, DoWork.Kind.LIST, FOLDER, "", null, true, "pages/\nOrders.sgs");
                     does(helper, yard, player, DoWork.Kind.DELETE, FILE, "", null, true, "");
                     helper.assertTrue(!files.exists(FILE), "the file is gone");
-                    does(helper, yard, player, DoWork.Kind.READ, FILE, "", null, false, "");
+                    does(helper, yard, player, DoWork.Kind.READ, FILE, "", null, false, IHands.NO_FILE);
                     does(helper, yard, player, DoWork.Kind.LIST, "C:/nowhere", "", null, false, "no such folder");
                     player.close();
                 })
@@ -105,6 +107,11 @@ public final class WorkGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(yard.open().ready(), "the computer comes up"))
                 .thenExecute(() -> {
                     does(helper, yard, player, DoWork.Kind.WRITE, FILE, "one\n", null, true, "");
+                    // Typed in their name, with what they carry in reach: it waits for them to be at the computer.
+                    ask(yard, player, DoWork.Kind.RUN, FOLDER, "dir", null);
+                    helper.assertTrue(!done(player).ok() && done(player).text().contains("left the computer"),
+                            "nobody is at it: " + done(player));
+                    player.sits(yard);
                     ask(yard, player, DoWork.Kind.RUN, FOLDER, "dir", null);
                 })
                 .thenWaitUntil(() -> helper.assertTrue(done(player).ok() && done(player).text().contains("Orders.sgs"),
@@ -127,6 +134,7 @@ public final class WorkGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> helper.assertTrue(yard.stands(), "the computer comes up on its network"))
                 .thenExecute(() -> {
+                    player.sits(yard);
                     // A command that holds the prompt for a while, and one asked for right behind it.
                     ask(yard, player, 1, DoWork.Kind.RUN, "C:/", "ping " + yard.open().name(), null);
                     ask(yard, player, 2, DoWork.Kind.RUN, "C:/", "dir", null);
@@ -155,6 +163,7 @@ public final class WorkGameTests {
                     final PersonalComputerBlockEntity computer = helper.getBlockEntity(AgentsYard.COMPUTER);
                     computer.console().install(SigmaCommands.COMPILER);
                     computer.console().install(SigmaCommands.RUNTIME);
+                    player.sits(yard);
                     does(helper, yard, player, DoWork.Kind.WRITE, FOLDER + "/Hello.sgs",
                             source.formatted("Console.PrintLine(\"hello there\");"), null, true, "");
                     ask(yard, player, DoWork.Kind.RUN, FOLDER, "sigma build Hello.sgs", null);
@@ -199,7 +208,7 @@ public final class WorkGameTests {
                     player.player().connection.handleCustomPayload(new ServerboundCustomPayloadPacket(
                             new AskStanding(yard.host())));
                     player.player().connection.handleCustomPayload(new ServerboundCustomPayloadPacket(new DoWork(
-                            yard.host(), 1, DoWork.number(DoWork.Kind.WRITE), FILE, "mine", Optional.empty())));
+                            At.of(yard.open()), 1, DoWork.number(DoWork.Kind.WRITE), FILE, "mine", Optional.empty())));
                 })
                 .thenIdle(A_WHILE)
                 .thenExecute(() -> {
@@ -225,7 +234,7 @@ public final class WorkGameTests {
 
     private static void ask(final AgentsYard yard, final Listener player, final int id, final DoWork.Kind kind,
                             final String path, final String text, final String before) {
-        AgentsServer.now().orElseThrow().work().does(player.player(), yard.open(), new DoWork(yard.host(), id,
+        AgentsServer.now().orElseThrow().work().does(player.player(), yard.open(), new DoWork(At.of(yard.open()), id,
                 DoWork.number(kind), path, text, Optional.ofNullable(before)));
     }
 

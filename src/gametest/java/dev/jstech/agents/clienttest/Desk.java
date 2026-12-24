@@ -8,6 +8,7 @@
 package dev.jstech.agents.clienttest;
 
 import dev.jstech.agents.client.link.Links;
+import dev.jstech.agents.client.link.Recipient;
 import dev.jstech.agents.fake.FakeProvider;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.model.AgentModels;
@@ -15,7 +16,6 @@ import dev.jstech.agents.model.Brand;
 import dev.jstech.agents.provider.Provider;
 import dev.jstech.agents.provider.WireFormat;
 import dev.jstech.agents.yard.AgentsYard;
-import dev.jstech.computers.ComputingModule;
 import dev.jstech.computers.api.machine.Computers;
 import dev.jstech.computers.api.machine.IComputer;
 import dev.jstech.computers.client.os.DesktopScreen;
@@ -28,7 +28,6 @@ import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -51,6 +50,7 @@ final class Desk {
         test.afterTest(() -> {
             fake.close();
             Links.book().load();
+            Links.setAnew();
         });
     }
 
@@ -63,10 +63,7 @@ final class Desk {
     Desk sits(final String... models) {
         final AgentsYard[] yard = new AgentsYard[1];
         test.thenServer(0, level -> {
-                    final ScenarioBuilder world = ScenarioBuilder.at(level, test.abs(BlockPos.ZERO));
-                    yard[0] = AgentsYard.build(world);
-                    world.setBlock(AgentsYard.MONITOR, ComputingModule.MONITOR.get().defaultBlockState()
-                            .setValue(HorizontalDirectionalBlock.FACING, Direction.EAST));
+                    yard[0] = AgentsYard.build(ScenarioBuilder.at(level, test.abs(BlockPos.ZERO)));
                 })
                 .thenTeleport(SETTLE, AgentsYard.SEAT, Direction.WEST)
                 .thenWaitUntilServer(level -> yard[0].stands(), BOOT, "the computer to come up on its network",
@@ -78,17 +75,24 @@ final class Desk {
                             level -> "it is not loaded");
         }
         test.then(0, () -> {
-                    Links.book().accepted(true);
                     for (final String id : models) {
                         final AgentModel model = AgentModels.of(id).orElseThrow();
-                        Links.book().own(model, new Provider(model.brand() == Brand.BRENT ? WireFormat.ANTHROPIC
-                                : WireFormat.OPENAI, fake.url(), KEY, "a-real-model", ""));
+                        final Provider mine = new Provider(model.brand() == Brand.BRENT ? WireFormat.ANTHROPIC
+                                : WireFormat.OPENAI, fake.url(), KEY, "a-real-model", "");
+                        Links.book().own(model, mine);
+                        agrees(mine);
                     }
                 })
                 .thenRightClick(SETTLE, AgentsYard.MONITOR)
                 .thenAwaitScreen(DesktopScreen.class, BOOT)
                 .then(SETTLE, () -> test.mc().getToasts().clear());
         return this;
+    }
+
+    /** The player has read what leaves the game, and said yes to that provider. */
+    static void agrees(final Provider to) {
+        Links.keys().tell("what leaves the game");
+        Recipient.of(to).tell();
     }
 
     /** Opens the agent's window from the desktop's menu of programs, and waits for it to know its computer. */

@@ -58,8 +58,9 @@ public final class TerminalClientTests {
                 .then(() -> test.type("/help"))
                 .then(() -> test.key(GLFW.GLFW_KEY_ENTER))
                 .shot("brent-code-help")
-                .then(() -> test.type("/exit"))
-                .then(() -> test.key(GLFW.GLFW_KEY_ENTER))
+                .then(() -> enter(test, "/exit"))
+                .then(() -> enter(test, "mkdir back"))
+                .server(computer -> computer.files().folderExists("C:/back"), "the prompt to be back")
                 .shot("brent-code-left");
     }
 
@@ -95,26 +96,41 @@ public final class TerminalClientTests {
                 .then(() -> test.type("y"))
                 .until(() -> !Opened.tome().session().run().busy() && desk.provider().asked().size() == 2,
                         "it to be over", () -> Opened.tome().session().entries().toString())
-                .shot("tome-left");
+                .shot("tome-left")
+                .server(computer -> computer.files().read("C:/Shop.sgs").content().equals(SOURCE),
+                        "what it was let write to be there")
+                .then(() -> enter(test, "mkdir back"))
+                .server(computer -> computer.files().folderExists("C:/back"), "the prompt to be back");
     }
 
-    /** Orion-CLI shares the screen from its first question. */
+    /** Orion-CLI sees the screen from the moment the player shares it, and not before. */
     @ClientTest(timeoutTicks = 9_000)
     public static void orionCli_seesTheScreen(final ClientTestHelper test) {
         final Desk desk = new Desk(test).sits("orion_nano");
-        desk.provider().says("That is a terminal, and I am in it. The build before it went through with no errors.");
+        desk.provider().says("I see no screen yet: /share shows it to me.")
+                .says("That is a terminal, and I am in it. The build before it went through with no errors.");
         desk.types("orion")
                 .until(() -> Opened.code() != null && Opened.code().session() != null
                                 && Opened.code().session().link().standing().isPresent(),
                         "Orion-CLI to open", () -> String.valueOf(Opened.code()))
                 .shot("orion-cli-open")
-                .then(() -> test.type("what is on this screen?"))
-                .then(() -> test.key(GLFW.GLFW_KEY_ENTER))
+                .then(() -> enter(test, "what is on this screen?"))
                 .until(() -> desk.provider().asked().size() == 1 && !run().busy(), "it to be over",
+                        TerminalClientTests::told)
+                .then(() -> test.assertTrue(!desk.provider().last().body().toString().contains("data:image"),
+                        "nothing of the screen leaves before the player shares it"))
+                .then(() -> enter(test, "/share"))
+                .then(() -> enter(test, "what is on this screen?"))
+                .until(() -> desk.provider().asked().size() == 2 && !run().busy(), "it to be over once more",
                         TerminalClientTests::told)
                 .then(() -> test.assertTrue(desk.provider().last().body().toString()
                         .contains("data:image/png;base64,"), "the picture goes with the question"))
                 .shot("orion-cli-answers");
+    }
+
+    private static void enter(final ClientTestHelper test, final String line) {
+        test.type(line);
+        test.key(GLFW.GLFW_KEY_ENTER);
     }
 
     private static AgentRun run() {

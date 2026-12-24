@@ -15,6 +15,7 @@ import dev.jstech.agents.run.Prompts;
 import dev.jstech.computers.ComputingModule;
 import dev.jstech.computers.CoolingItems;
 import dev.jstech.computers.ExaBoards;
+import dev.jstech.computers.ExaGraphics;
 import dev.jstech.computers.api.ai.LanguageModelDef;
 import dev.jstech.computers.api.ai.LanguageModels;
 import dev.jstech.computers.api.ai.LoadedLanguageModel;
@@ -26,7 +27,6 @@ import dev.jstech.computers.blockentity.AbstractCabinetComputerBlockEntity;
 import dev.jstech.computers.blockentity.MainframeBlockEntity;
 import dev.jstech.computers.blockentity.PersonalComputerBlockEntity;
 import dev.jstech.computers.hardware.DiskSize;
-import dev.jstech.computers.hardware.GpuSpec;
 import dev.jstech.computers.hardware.StorageTier;
 import dev.jstech.computers.host.IHostAddress;
 import dev.jstech.core.jstechseries.tier.HardwareEra;
@@ -66,7 +66,10 @@ public record AgentsYard(ServerLevel level, BlockPos mainframe, BlockPos compute
 
     /** Builds it all, switched on, every program of the agents on the computer. */
     public static AgentsYard build(final ScenarioBuilder world) {
-        return build(world, MAINFRAME);
+        final AgentsYard yard = build(world, MAINFRAME);
+        world.setBlock(MONITOR, ComputingModule.MONITOR.get().defaultBlockState()
+                .setValue(HorizontalDirectionalBlock.FACING, Direction.EAST));
+        return yard;
     }
 
     /** The same with its Mainframe there, and the rest of it east of that. */
@@ -110,6 +113,11 @@ public record AgentsYard(ServerLevel level, BlockPos mainframe, BlockPos compute
     /** The computer the agents are on, at its address. */
     public IHostAddress host() {
         return IHostAddress.of(computer);
+    }
+
+    /** The monitor a player sees the computer on. */
+    public IHostAddress screen() {
+        return IHostAddress.of(computer.east());
     }
 
     public IComputer open() {
@@ -188,7 +196,8 @@ public record AgentsYard(ServerLevel level, BlockPos mainframe, BlockPos compute
         for (int seat = 0; seat < computer.computer().cooling().fans(); seat++) {
             put(parts, computer.hardwareLayout().fanStart() + seat, CoolingItems.ADVANCED_CASE_FAN.get());
         }
-        final Item card = YardParts.cardFor(board, GpuSpec.class);
+        // Of the board's own bus, and one the desk keeps cool and its supply feeds two of, a model at work on both.
+        final Item card = ExaGraphics.GPU_VERTEX_RTX_6070.get();
         put(parts, PersonalComputerBlockEntity.GPU_SLOTS_START, card);
         put(parts, PersonalComputerBlockEntity.GPU_SLOTS_START + LAST_SLOT, card);
         put(parts, PersonalComputerBlockEntity.DISK_SLOTS_START, YardParts.diskFor(HardwareEra.EXA));
