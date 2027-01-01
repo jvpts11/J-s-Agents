@@ -12,11 +12,16 @@ import dev.jstech.agents.model.AgentModel;
 import dev.jstech.computers.api.ai.ITokenLease;
 import dev.jstech.computers.api.ai.LanguageModels;
 import dev.jstech.computers.api.ai.LoadedLanguageModel;
+import dev.jstech.computers.api.ai.ModelConversation;
 import dev.jstech.computers.api.network.INetwork;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
-/** The machines of a network that have a model of the agents' loaded. */
+/**
+ * The machines that have a model loaded where a network's computers may talk to it: its own first, then those of the
+ * networks that let it call them.
+ */
 public final class Serving {
 
     private Serving() {
@@ -24,8 +29,14 @@ public final class Serving {
 
     /** The ones that have {@code model}. */
     public static List<LoadedLanguageModel> of(final INetwork network, final AgentModel model) {
-        return LanguageModels.loaded(network).stream().filter(loaded -> AgentsContent.model(loaded.model().id())
-                .filter(model::equals).isPresent()).toList();
+        return LanguageModels.reachable(network).stream().filter(loaded -> AgentsContent.model(loaded.model().id())
+                .filter(model::equals).isPresent()).sorted(Comparator.comparing(each -> !near(network, each)))
+                .toList();
+    }
+
+    /** Whether a machine is on that network itself, and no other's. */
+    static boolean near(final INetwork network, final LoadedLanguageModel loaded) {
+        return loaded.computer().network().filter(network.id()::equals).isPresent();
     }
 
     /** Whether none of them gives the model what one conversation takes, even with nobody else on it. */
@@ -34,8 +45,8 @@ public final class Serving {
     }
 
     /** Holds the tokens of a conversation on the first of them with room for it; empty when none has. */
-    public static Optional<ITokenLease> hold(final List<LoadedLanguageModel> serving, final String holder) {
+    public static Optional<ITokenLease> hold(final List<LoadedLanguageModel> serving, final ModelConversation talk) {
         return serving.stream().filter(each -> each.roomFor() > 0)
-                .flatMap(each -> LanguageModels.hold(each, holder).stream()).findFirst();
+                .flatMap(each -> LanguageModels.hold(each, talk).stream()).findFirst();
     }
 }

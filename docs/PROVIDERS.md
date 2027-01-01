@@ -59,9 +59,15 @@ first of them on agents left at work too. Newer ones will do as well or better.
 | `qwen3.5:9b` | Ollama, about 7 GB | Repaired the program three times out of three; what it draws is hard to make out |
 
 Models differ a great deal in what they cost. An agent asks its model once for each step it takes, each time with the
-whole conversation so far: up to 20 steps for one question of the smallest in-game models, and up to 300 for the largest
-at their hardest. An agent left at work asks again each time it wakes. Set a limit on your account before you let one
-loose.
+whole conversation so far, and takes as many steps as the work needs: a question may be one request, and a program written
+and mended hundreds. A goal is worked at in rounds of them, with one agent more to look at its checks after each. An agent
+left at work asks again each time it wakes. Set a limit on your account before you let one loose.
+### How long an answer is
+
+Every answer is asked for with room for 65,536 tokens. A provider that lets less says so, and is asked again for half,
+until it takes it; the mod remembers how much until the game is closed. An answer that ends at that limit is gone on with
+by itself. Where the conversation is longer than the real model takes, it is pressed into the agent's notes and gone on
+with from there, however much room the model has in the game.
 
 ### Effort
 
@@ -116,6 +122,10 @@ and tells the players nothing of it, not even in an error.
   three million unless changed, 0 for no limit. This is what bounds what a player costs.
 - `all_tokens_an_hour`: the same for all the players together, 0 for no limit, which it is unless changed.
 - `most_effort`: the hardest an agent tries with the server's keys, `high` unless changed.
+- `most_steps`: how many times one question may ask your provider before it has to end, 0 unless changed, which is as
+  often as the work takes.
+- `auto_mode`: whether players may set an agent to go on by itself on this server, whoever's keys answer, `true` unless
+  changed.
 - `wakes_an_hour`: how many times an hour each agent left at work may wake, 30 unless changed. With 0 nobody leaves one.
 - `/jsagents reload`, for operators of level 3, reads the file again. `/jsagents asked` lists who asked how much this
   hour, and `/jsagents duties` the agents left at work, with `pause` and `retire` for any of them.

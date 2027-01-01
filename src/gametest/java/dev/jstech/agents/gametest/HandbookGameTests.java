@@ -60,7 +60,7 @@ public final class HandbookGameTests {
                     .allMatch(chapter -> each.chapters().containsKey(chapter)), "its chapter is one there is: "
                     + each.manuals().get(BOOK));
         }
-        helper.assertTrue(ours(english).size() == 17 && ours(english).equals(ours(portuguese)),
+        helper.assertTrue(ours(english).size() == 20 && ours(english).equals(ours(portuguese)),
                 "both have the same pages: " + ours(english) + " and " + ours(portuguese));
         helper.succeed();
     }

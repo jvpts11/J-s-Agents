@@ -29,7 +29,7 @@ public final class AgentsClientTests {
             Opened.remember();
             ClientTests.register(JsAgents.MODID, "agents", List.of(WindowClientTests.class,
                     ProvidersClientTests.class, TerminalClientTests.class, AutopilotClientTests.class,
-                    HandbookClientTests.class, DutyClientTests.class));
+                    HandbookClientTests.class, DutyClientTests.class, WorkingClientTests.class));
             ClientTests.beforeEach(Opened::forget);
         });
     }

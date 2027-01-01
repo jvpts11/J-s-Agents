@@ -39,7 +39,9 @@ public final class Tools {
     private static final String DELETE = "delete_file";
     private static final String FOLDER = "make_folder";
     private static final String RUN = "run_command";
+    private static final String CHECK = "check_command";
     private static final String SCREEN = "look_at_screen";
+    private static final String WINDOW = "look_at_window";
     private static final String PICTURE = "make_picture";
     private static final String PLAN = "present_plan";
     private static final String DELEGATE = "delegate";
@@ -48,11 +50,15 @@ public final class Tools {
     private static final String DEPLOY = "deploy_agent";
     private static final String RETIRE = "retire_agent";
     private static final String REPORT = "report";
+    private static final String MANUAL = "read_manual";
 
     private static final int MOST_STEPS = 12;
     private static final int MOST_STEP = 240;
     private static final int MOST_SOUGHT = 400;
     private static final int MOST_NAME = 24;
+    /* The most lines a command is given to read, and the longest an agent waits for one in one go, in seconds. */
+    private static final int MOST_INPUT = 200;
+    private static final int LONGEST_WAIT = 600;
     /* An agent's name alone, or with the full name of the computer it works on. */
     private static final Pattern ADDRESS = Pattern.compile(
             "[A-Za-z0-9](?:[A-Za-z0-9-]{0,30}[A-Za-z0-9])?(?:@[A-Za-z0-9](?:[A-Za-z0-9.-]{0,253}[A-Za-z0-9])?)?");
@@ -70,8 +76,8 @@ public final class Tools {
             object("\"text\":" + text("What to look for, as it is written; case does not matter.") + ",\"path\":"
                     + text("The folder. The folder you are working in when left out."), "\"text\""));
     private static final ToolSpec WRITES = new ToolSpec(WRITE,
-            "Writes a whole file, making it when there is none. To change part of a file that exists, use edit_file. A"
-                    + " file holds 32,767 characters at most. The player is asked first.",
+            "Writes a whole file, making it when there is none. To change part of a file that exists, use edit_file. The"
+                    + " player is asked first.",
             object("\"path\":" + text("The file.") + ",\"content\":" + text("All it will hold."),
                     "\"path\",\"content\""));
     private static final ToolSpec EDITS = new ToolSpec(EDIT,
@@ -88,10 +94,35 @@ public final class Tools {
     private static final ToolSpec RUNS = new ToolSpec(RUN,
             "Types one line at this computer's prompt, in the folder you are working in, and gives back what it "
                     + "printed."
-                    + " Programs that take the whole screen do not run here. The player is asked first.",
-            object("\"command\":" + text("The line, as it would be typed."), "\"command\""));
+                    + " Programs that take the whole screen do not run here. One still running after ten minutes, or"
+                    + " that prints nothing for a minute, goes on in the background, as one asked for there does from"
+                    + " the start: its number comes back, and check_command looks at it. The player is asked first.",
+            object("\"command\":" + text("The line, as it would be typed.") + ",\"input\":{\"type\":\"array\","
+                    + "\"items\":{\"type\":\"string\"},\"description\":\"What to type to the program it starts, a line"
+                    + " each time it asks for one: a program that reads lines is stopped once there are none"
+                    + " left.\"},\"background\":{\"type\":\"boolean\",\"description\":\"Whether to leave it running and"
+                    + " go on at once, for what takes long.\"}", "\"command\""));
+    private static final ToolSpec CHECKS = new ToolSpec(CHECK,
+            "Looks at a command left running in the background: what it printed since you looked last, and whether it is"
+                    + " over. Waits for its end first for as long as you say, so nothing has to be run to pass the"
+                    + " time.",
+            object("\"run\":" + number("Its number.") + ",\"wait_seconds\":" + number("How long to wait for its end,"
+                    + " 600 at most; 0 only looks.") + ",\"until\":" + text("The wait is over too once it prints"
+                    + " this.") + ",\"stop\":{\"type\":\"boolean\",\"description\":\"Whether to stop it.\"}",
+                    "\"run\""));
+    private static final ToolSpec MANUALS = new ToolSpec(MANUAL,
+            "Reads the game's manuals, which are about every machine, block, program, command and language in it. Give a"
+                    + " page's title to have the whole page, or a few words to have the pages that speak of them.",
+            object("\"words\":" + text("A page's title, or what to look for: iql query, make a site, ssh."),
+                    "\"words\""));
     private static final ToolSpec SCREENS = new ToolSpec(SCREEN,
             "Looks at what is on this computer's screen now. The picture comes with the answer.", object("", ""));
+    private static final ToolSpec WINDOWS = new ToolSpec(WINDOW,
+            "Looks at one window open on this computer's desktop, as the player sees it: its picture, a sketch of it in"
+                    + " letters, and, of a program written here, everything in it with its place and what it says. Use"
+                    + " it on every program with a window that you make or change, before you say it is done.",
+            object("\"title\":" + text("What the window is called, or some words of it; when left out, the names of"
+                    + " the windows open come back."), ""));
     private static final ToolSpec PICTURES = new ToolSpec(PICTURE,
             "Makes a picture and shows it to the player, who may save it or hang it as the wallpaper. Describe it in"
                     + " words, and draw it as well: the drawing is what is shown when no model of pictures is set up.",
@@ -166,8 +197,9 @@ public final class Tools {
                     + "\"boolean\",\"description\":\"Whether it cannot wait: it reaches their phone too.\"}",
                     "\"message\""));
     private static final List<ToolSpec> ALL = List.of(LISTS, READS, SEARCHES, WRITES, EDITS, DELETES, FOLDERS, RUNS,
-            SCREENS, PICTURES, PLANS, DELEGATES, LISTS_AGENTS, ASKS, DEPLOYS, RETIRES, REPORTS);
-    private static final List<String> SHOWN = List.of("path", "command", "to", "name", "computer");
+            CHECKS, WINDOWS, SCREENS, PICTURES, PLANS, DELEGATES, LISTS_AGENTS, ASKS, DEPLOYS, RETIRES, REPORTS,
+            MANUALS);
+    private static final List<String> SHOWN = List.of("path", "command", "to", "name", "computer", "title");
     /* What a deployed agent is given where its player gave no number. */
     private static final int USUAL_MINUTES = 10;
     private static final UUID NOBODY = new UUID(0L, 0L);
@@ -178,7 +210,7 @@ public final class Tools {
     /** The tools that agent has: the same all through a conversation. */
     public static List<ToolSpec> of(final Brand brand, final boolean terminal) {
         final List<ToolSpec> out = new ArrayList<>(List.of(LISTS, READS, SEARCHES, WRITES, EDITS, DELETES, FOLDERS,
-                RUNS));
+                RUNS, CHECKS, WINDOWS));
         if (brand == Brand.BRENT && terminal) {
             out.add(PLANS);
             out.add(DELEGATES);
@@ -189,22 +221,22 @@ public final class Tools {
         if (brand == Brand.ORION) {
             out.add(SCREENS);
         }
-        out.addAll(List.of(LISTS_AGENTS, ASKS, DEPLOYS, RETIRES));
+        out.addAll(List.of(LISTS_AGENTS, ASKS, DEPLOYS, RETIRES, MANUALS));
         return List.copyOf(out);
     }
 
     /** The tools of an agent of this computer while another one asks it for something. */
     public static List<ToolSpec> ofColleague(final Brand brand) {
         return switch (brand) {
-            case BRENT -> List.of(LISTS, READS, SEARCHES);
-            case GFT -> List.of(LISTS, READS, SEARCHES, PICTURES);
-            case ORION -> List.of(LISTS, READS, SEARCHES, SCREENS);
+            case BRENT -> List.of(LISTS, READS, SEARCHES, MANUALS);
+            case GFT -> List.of(LISTS, READS, SEARCHES, MANUALS, PICTURES);
+            case ORION -> List.of(LISTS, READS, SEARCHES, MANUALS, SCREENS);
         };
     }
 
     /** The tools of an agent that works on its own, with nobody to ask. */
     public static List<ToolSpec> ofDuty() {
-        return List.of(LISTS, READS, SEARCHES, WRITES, EDITS, RUNS, LISTS_AGENTS, ASKS, REPORTS);
+        return List.of(LISTS, READS, SEARCHES, WRITES, EDITS, RUNS, CHECKS, LISTS_AGENTS, ASKS, REPORTS);
     }
 
     /** The tools of such an agent while it answers somebody it was not told to trust. */
@@ -219,7 +251,8 @@ public final class Tools {
 
     /** The tools of a helper an agent hands work to. */
     public static List<ToolSpec> ofHelper(final boolean runs) {
-        return runs ? List.of(LISTS, READS, SEARCHES, RUNS) : List.of(LISTS, READS, SEARCHES);
+        return runs ? List.of(LISTS, READS, SEARCHES, MANUALS, RUNS, CHECKS, WINDOWS)
+                : List.of(LISTS, READS, SEARCHES, MANUALS);
     }
 
     /** What was asked for, read; an {@link Act.Unreadable} when it makes no sense, for the model to be told so. */
@@ -250,9 +283,15 @@ public final class Tools {
                     "path", "old"), "old", "new");
             case DELETE -> needing(in, new Act.DeleteFile(said(in, "path")), "path");
             case FOLDER -> needing(in, new Act.MakeFolder(said(in, "path")), "path");
-            case RUN -> needing(in, new Act.RunCommand(said(in, "command").replace('\n', ' ').replace('\t', ' ')
-                    .strip()), "command");
+            case RUN -> run(in);
+            case CHECK -> count(in, "run") < 1 ? new Act.Unreadable("It needs \"run\", the number the command was"
+                    + " given.") : new Act.CheckRun(count(in, "run"), Math.min(LONGEST_WAIT, count(in,
+                    "wait_seconds")), said(in, "until").strip(), flag(in, "stop"));
             case SCREEN -> new Act.SeeScreen();
+            case WINDOW -> needing(in, new Act.SeeWindow(said(in, "title").strip()));
+            case MANUAL -> said(in, "words").length() > MOST_SOUGHT
+                    ? new Act.Unreadable("Look for " + MOST_SOUGHT + " letters at most.")
+                    : needing(in, new Act.LookUp(said(in, "words").strip()), "words");
             case PICTURE -> needing(in, new Act.MakePicture(said(in, "name"), said(in, "description"),
                     flag(in, "wide"), said(in, "drawing"), false), "name");
             case PLAN -> steps(in);
@@ -267,6 +306,28 @@ public final class Tools {
             case REPORT -> needing(in, new Act.Report(said(in, "message"), flag(in, "urgent")), "message");
             default -> new Act.Unreadable("There is no tool called " + asks.tool() + ".");
         };
+    }
+
+    /* A line for the prompt, and those it is given to read, which the player is shown too before they say yes. */
+    private static Act run(final JsonObject in) {
+        final List<String> input = new ArrayList<>();
+        if (in.get("input") instanceof JsonArray given) {
+            given.forEach(each -> {
+                if (each.isJsonPrimitive()) {
+                    input.add(each.getAsString().replace('\n', ' ').replace('\t', ' '));
+                }
+            });
+        } else if (!said(in, "input").isEmpty()) {
+            said(in, "input").lines().map(each -> each.replace('\t', ' ')).forEach(input::add);
+        }
+        if (input.size() > MOST_INPUT) {
+            return new Act.Unreadable("\"input\" has " + MOST_INPUT + " lines at most.");
+        }
+        if (!input.stream().allMatch(Plain::isVisible)) {
+            return new Act.Unreadable("\"input\" holds characters nobody can see. Write it without them.");
+        }
+        return needing(in, new Act.RunCommand(said(in, "command").replace('\n', ' ').replace('\t', ' ').strip(),
+                input, flag(in, "background")), "command");
     }
 
     /* One that could not work is sent back to who proposes it, before the player is asked anything. */
@@ -346,11 +407,20 @@ public final class Tools {
             for (final JsonElement each : given) {
                 if (each.isJsonPrimitive() && !each.getAsString().isBlank() && steps.size() < MOST_STEPS) {
                     final String step = each.getAsString().replace('\n', ' ').strip();
-                    steps.add(step.substring(0, Math.min(step.length(), MOST_STEP)));
+                    steps.add(whole(step));
                 }
             }
         }
         return steps.isEmpty() ? new Act.Unreadable("It needs \"steps\".") : new Act.PresentPlan(steps);
+    }
+
+    /* A step as far as one is shown, ending with a whole word and saying that there was more. */
+    private static String whole(final String step) {
+        if (step.length() <= MOST_STEP) {
+            return step;
+        }
+        final int space = step.lastIndexOf(' ', MOST_STEP - 3);
+        return step.substring(0, space > MOST_STEP / 2 ? space : MOST_STEP - 3) + "...";
     }
 
     private static String said(final JsonObject in, final String key) {

@@ -1,0 +1,18 @@
+{
+  "ask": "#FFEAF1FF",
+  "askBar": "#FF2F6FE8",
+  "askInk": "#FF47506E",
+  "auto": "#FFFDF0D5",
+  "autoBar": "#FFD08A1A",
+  "autoInk": "#FF7A4C0A",
+  "edits": "#FFE6F4EA",
+  "editsBar": "#FF188038",
+  "editsInk": "#FF14612C",
+  "goal": "#FFEDE4FE",
+  "goalBar": "#FF7A5CF5",
+  "goalInk": "#FF5A3AB0",
+  "worn": "#FFE6DDFF",
+  "wornEdge": "#FFD9E4F8",
+  "wornInk": "#FF6A4A9A",
+  "wornTo": "#FFFBE3F1"
+}

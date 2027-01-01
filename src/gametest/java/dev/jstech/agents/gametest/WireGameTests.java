@@ -20,6 +20,7 @@ import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.net.StopOwner;
 import dev.jstech.agents.net.StopWork;
 import dev.jstech.agents.net.TakeTurn;
+import dev.jstech.agents.net.TalkOver;
 import dev.jstech.agents.net.TurnStands;
 import dev.jstech.agents.net.TurnsKept;
 import dev.jstech.agents.net.WorkDone;
@@ -47,13 +48,13 @@ public final class WireGameTests {
     private static final String OURS = "dev.jstech.agents";
     private static final List<Class<?>> MESSAGES = List.of(AskOwner.class, AskStanding.class, DoWork.class,
             DoWork.Kind.class, Failure.Kind.class, OwnerSays.class, RelayOver.class, RelayPart.class, RelayWords.class,
-            Standing.class, StopOwner.class, StopWork.class, TakeTurn.class, TurnStands.class, TurnsKept.class,
-            WorkDone.class, WorkGoesOn.class);
+            Standing.class, Standing.Served.class, StopOwner.class, StopWork.class, TakeTurn.class, TalkOver.class,
+            TurnStands.class, TurnsKept.class, TurnsKept.Turn.class, WorkDone.class, WorkGoesOn.class);
     /*
      * The shape each number stands for. When this fails, something that goes over the wire changed: with the last
      * number already released, raise AgentsNet.VERSION and write the new shape beside it; before that, write it over.
      */
-    private static final Map<String, String> SHAPES = Map.of("1", "508083c2");
+    private static final Map<String, String> SHAPES = Map.of("1", "14118e3c");
 
     private WireGameTests() {
     }

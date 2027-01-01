@@ -14,6 +14,7 @@ import dev.jstech.agents.net.DoWork;
 import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.net.StopWork;
 import dev.jstech.agents.net.WorkDone;
+import dev.jstech.computers.api.client.Desktops;
 import dev.jstech.computers.host.IHostAddress;
 import java.util.Collection;
 import java.util.HashMap;
@@ -91,9 +92,12 @@ public final class ComputerLink {
         return standing == null ? new At(host, Optional.empty()) : standing.at();
     }
 
-    /** Asks how it stands, now and again, for as long as something calls this. */
+    /**
+     * Asks how it stands, now and again, for as long as something calls this. A window seen on a monitor in the world
+     * asks nothing: the computer answers only whoever is at its screen.
+     */
     public void watch() {
-        if (Links.now() - askedAt >= ASK_EVERY) {
+        if (Links.now() - askedAt >= ASK_EVERY && !Desktops.seenFromAfar()) {
             askedAt = Links.now();
             Links.send(new AskStanding(host));
         }
@@ -139,7 +143,7 @@ public final class ComputerLink {
             return id;
         }
         waiting.put(id, new Waiting(then, kind.changes(), switch (kind) {
-            case RUN, SEARCH -> LONGEST_COMMAND;
+            case RUN, SEARCH, START, CHECK -> LONGEST_COMMAND;
             case LETTER -> LONGEST_LETTER;
             default -> LONGEST;
         }));
@@ -159,6 +163,14 @@ public final class ComputerLink {
         final List<Integer> under = which.stream().filter(waiting::containsKey).limit(StopWork.MOST).toList();
         if (!under.isEmpty()) {
             Links.send(new StopWork(under));
+        }
+    }
+
+    /** Stops those of the commands run there that go on in the background, by their numbers; one that is over is none. */
+    public void stopRuns(final Collection<Integer> which) {
+        final List<Integer> all = List.copyOf(which);
+        for (int from = 0; from < all.size(); from += StopWork.MOST) {
+            Links.send(new StopWork(all.subList(from, Math.min(all.size(), from + StopWork.MOST))));
         }
     }
 

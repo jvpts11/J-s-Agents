@@ -65,6 +65,8 @@ public final class WorkGameTests {
                     does(helper, yard, player, DoWork.Kind.DELETE, FILE, "", null, true, "");
                     helper.assertTrue(!files.exists(FILE), "the file is gone");
                     does(helper, yard, player, DoWork.Kind.READ, FILE, "", null, false, IHands.NO_FILE);
+                    does(helper, yard, player, DoWork.Kind.READ, "C:/Frames/INF/setupapi.inf", "", null, false,
+                            "binary");
                     does(helper, yard, player, DoWork.Kind.LIST, "C:/nowhere", "", null, false, "no such folder");
                     player.close();
                 })
@@ -173,6 +175,30 @@ public final class WorkGameTests {
                 .thenExecute(() -> ask(yard, player, DoWork.Kind.RUN, FOLDER, "sigma run Hello.sgs", null))
                 .thenWaitUntil(() -> helper.assertTrue(done(player).ok() && done(player).text()
                         .contains("hello there"), "it runs, and what it wrote comes back: " + done(player)))
+                .thenExecute(player::close)
+                .thenSucceed();
+    }
+
+    /**
+     * One left in the background that is over at once says so, as a program with a window does when its window opens; and
+     * looking for a run nobody started tells how such a program is ended.
+     */
+    @GameTest(template = YardSetup.ARENA, timeoutTicks = LONG)
+    public static void command_leftRunningSaysWhenItIsOver(final GameTestHelper helper) {
+        final AgentsYard yard = AgentsYard.build(ScenarioBuilder.forGameTest(helper));
+        final Listener player = new Listener(helper, "agents-apart");
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(yard.open().ready(), "the computer comes up"))
+                .thenExecute(() -> {
+                    player.sits(yard);
+                    does(helper, yard, player, DoWork.Kind.WRITE, FILE, "class Orders { }", null, true, "");
+                    ask(yard, player, DoWork.Kind.START, FOLDER, "echo hello", null);
+                })
+                .thenWaitUntil(() -> helper.assertTrue(done(player).ok() && done(player).text().contains("hello")
+                        && done(player).text().contains("no run to check"), "it is over: " + done(player)))
+                .thenExecute(() -> ask(yard, player, DoWork.Kind.CHECK, "1677", "", DoWork.STOP))
+                .thenWaitUntil(() -> helper.assertTrue(!done(player).ok() && done(player).text()
+                        .contains("sigma stop"), "it tells how a program is ended: " + done(player)))
                 .thenExecute(player::close)
                 .thenSucceed();
     }

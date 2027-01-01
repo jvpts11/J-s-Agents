@@ -97,7 +97,7 @@ final class Asking {
         }
         return switch (wanted.act()) {
             case Act.RunCommand run -> command(run, pen, w).size() <= MOST_COMMAND
-                    || line.read("> " + run.command(), pen, w - 10, MOST_COMMAND);
+                    || line.read("> " + run.whole(), pen, w - 10, MOST_COMMAND);
             case Act.Deploy deploy -> duty.read(deploy.duty(), session, pen, w);
             case Act.AskAgent ask -> letter.read(ask.words(), pen, w - 12, MOST_COMMAND);
             case Act.MakePicture picture -> letter.read(picture.name() + ": " + picture.words(), pen, w - 12,
@@ -117,7 +117,7 @@ final class Asking {
                 pen.fill(x + 1, top, w - 2, body, c.code());
                 final List<String> lines = command(run, pen, w);
                 if (lines.size() > MOST_COMMAND) {
-                    line.draw("> " + run.command(), pen, c, x + 5, top + 1, w - 10, MOST_COMMAND, c.code(),
+                    line.draw("> " + run.whole(), pen, c, x + 5, top + 1, w - 10, MOST_COMMAND, c.code(),
                             c.codeInk());
                 }
                 for (int i = 0; lines.size() <= MOST_COMMAND && i < lines.size(); i++) {
@@ -148,7 +148,7 @@ final class Asking {
         return switch (wanted.act()) {
             case Act.RunCommand run -> command(run, pen, w).size() <= MOST_COMMAND
                     ? command(run, pen, w).size() * Pen.LINE + 6
-                    : line.tall("> " + run.command(), pen, w - 10, MOST_COMMAND) + 2;
+                    : line.tall("> " + run.whole(), pen, w - 10, MOST_COMMAND) + 2;
             case Act.Deploy deploy -> duty.tall(deploy.duty(), session, pen, w);
             case Act.AskAgent ask -> 16 + letter.tall(ask.words(), pen, w - 12, MOST_COMMAND);
             case Act.MakePicture picture -> 4 + letter.tall(picture.name() + ": " + picture.words(), pen, w - 12,
@@ -158,7 +158,7 @@ final class Asking {
     }
 
     private static List<String> command(final Act.RunCommand run, final Pen pen, final int w) {
-        return pen.wrap("> " + run.command(), w - 18);
+        return pen.wrap("> " + run.whole(), w - 18);
     }
 
     /* The whole path, or whatever else it is about, where the head has not room to say it. */

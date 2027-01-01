@@ -10,6 +10,7 @@ package dev.jstech.agents.client.link;
 import dev.jstech.agents.act.Act;
 import dev.jstech.agents.act.CommandWords;
 import dev.jstech.agents.act.Drawing;
+import dev.jstech.agents.act.Sketch;
 import dev.jstech.agents.book.Leaves;
 import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.duty.Duty;
@@ -25,7 +26,10 @@ import dev.jstech.agents.run.IHands;
 import dev.jstech.agents.talk.Piece;
 import dev.jstech.computers.api.client.DesktopPictures;
 import dev.jstech.computers.api.client.Desktops;
+import dev.jstech.computers.api.client.WindowPicture;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -43,6 +47,9 @@ public final class ClientHands implements IHands {
     private final Supplier<Effort> effort;
     /* What is under way for this agent, by the numbers the computer knows it by: another agent's goes on. */
     private final Set<Integer> under = new HashSet<>();
+    /* The commands it had run, any of which may go on in the background, and those that print a stranger's words. */
+    private final Set<Integer> ran = new LinkedHashSet<>();
+    private final Set<Integer> strangers = new HashSet<>();
     private final boolean terminal;
     @Nullable
     private ProviderClient.Call drawing;
@@ -90,14 +97,31 @@ public final class ClientHands implements IHands {
             case Act.DeleteFile delete -> work(DoWork.Kind.DELETE, delete.path(), "", changing(then));
             case Act.MakeFolder make -> work(DoWork.Kind.FOLDER, make.path(), "", changing(then));
             case Act.RunCommand run -> {
-                final boolean strange = CommandWords.reachesOut(run.command());
+                final boolean strange = CommandWords.reachesOut(run.command(), machine -> link.standing()
+                        .filter(standing -> standing.ours(machine)).isPresent());
                 final Consumer<Outcome> told = changing(then);
-                work(DoWork.Kind.RUN, folder(), run.command(), outcome -> told.accept(strange
+                final int id = work(run.apart() ? DoWork.Kind.START : DoWork.Kind.RUN, folder(), run.command(),
+                        run.input().isEmpty() ? null : String.join("\n", run.input()),
+                        outcome -> told.accept(strange ? outcome.ofAStranger() : outcome));
+                // Whether it goes on in the background is known only as it comes back, and its number is this one.
+                ran.add(id);
+                if (strange) {
+                    strangers.add(id);
+                }
+            }
+            case Act.CheckRun check -> {
+                final Consumer<Outcome> told = changing(then);
+                work(DoWork.Kind.CHECK, Integer.toString(check.run()), check.until(), check.stop() ? DoWork.STOP
+                        : Integer.toString(check.seconds()), outcome -> told.accept(strangers.contains(check.run())
                         ? outcome.ofAStranger() : outcome));
             }
             case Act.SeeScreen ignored -> look(link, then);
+            case Act.SeeWindow window -> look(link, window.title(), then);
+            case Act.LookUp look -> then.accept(Manuals.look(look.words()));
             case Act.MakePicture picture -> draw(picture, then);
             case Act.ListAgents ignored -> work(DoWork.Kind.AGENTS, "", "", then);
+            case Act.AskAgent ask when ask.to().equalsIgnoreCase(model.get().brand().id()) -> then.accept(
+                    Outcome.of(false, "That is you. Nobody answers you but yourself: do it, or ask another one."));
             case Act.AskAgent ask -> work(DoWork.Kind.LETTER, ask.to(), ask.words(), then);
             case Act.Deploy deploy -> deploy(deploy.duty(), then);
             case Act.Retire retire -> work(DoWork.Kind.RETIRE, retire.name(), "", then);
@@ -121,11 +145,53 @@ public final class ClientHands implements IHands {
         }
     }
 
+    @Override
+    public void letGo() {
+        link.stopRuns(ran);
+        ran.clear();
+        strangers.clear();
+    }
+
+    /**
+     * Looks at the window of that desktop called {@code title}, and tells it in words too, for a model that sees no
+     * pictures; with no title, tells what the windows there are called.
+     */
+    private static void look(final ComputerLink link, final String title, final Consumer<Outcome> then) {
+        final List<String> open = DesktopPictures.windows(link.host());
+        final String all = open.isEmpty() ? "No window is open on the desktop in front of the player, or there is no"
+                + " desktop there." : "The windows open, the one in front first:\n" + String.join("\n", open);
+        if (title.isEmpty()) {
+            then.accept(Outcome.of(!open.isEmpty(), all));
+            return;
+        }
+        final boolean coming = DesktopPictures.takeWindow(link.host(), title, SCREEN, seen ->
+                then.accept(seen.png().length == 0 ? Outcome.of(false, "The window went away before it was seen.")
+                        : new Outcome(true, told(seen), Optional.of(new Piece.Picture(Piece.Picture.WINDOW
+                        + seen.title(), seen.png())), Optional.empty(), false)));
+        if (!coming) {
+            then.accept(Outcome.of(false, "No window is called that. " + all));
+        }
+    }
+
+    /* A window in words: what is in it, where its program says so, and its picture in letters. */
+    private static String told(final WindowPicture seen) {
+        final StringBuilder out = new StringBuilder("The window \"" + seen.title() + "\" is " + seen.width() + " by "
+                + seen.height() + " pixels, its frame among them.\n");
+        if (!seen.words().isEmpty()) {
+            out.append("In it, each thing at its place from the top left of what is inside the frame:\n")
+                    .append(String.join("\n", seen.words())).append('\n');
+        }
+        Pictures.read(seen.png()).ifPresent(picture -> out.append("How it looks, in letters from dark (a space) to"
+                + " light (@):\n").append(Sketch.of(picture)));
+        return out.toString();
+    }
+
     /** Looks at the desktop in front of the player. */
     public static void look(final ComputerLink link, final Consumer<Outcome> then) {
         final boolean coming = DesktopPictures.take(link.host(), SCREEN, png -> then.accept(png.length == 0
                 ? Outcome.of(false, "The screen went away before it was seen.") : new Outcome(true,
-                "This is the screen now.", Optional.of(new Piece.Picture("screen", png)), Optional.empty(), false)));
+                "This is the screen now.", Optional.of(new Piece.Picture(Piece.Picture.SCREEN, png)),
+                Optional.empty(), false)));
         if (!coming) {
             then.accept(Outcome.of(false, "The desktop is not in front of the player now, so there is nothing to look"
                     + " at."));
@@ -160,8 +226,9 @@ public final class ClientHands implements IHands {
         work(kind, path, text, null, then);
     }
 
-    private void work(final DoWork.Kind kind, final String path, final String text, @Nullable final String before,
-                      final Consumer<Outcome> then) {
+    /* Has that done, and answers with the number it goes by. */
+    private int work(final DoWork.Kind kind, final String path, final String text, @Nullable final String before,
+                     final Consumer<Outcome> then) {
         final int[] id = new int[1];
         final boolean[] over = new boolean[1];
         id[0] = link.work(kind, path, text, before, done -> {
@@ -172,6 +239,7 @@ public final class ClientHands implements IHands {
         if (!over[0]) {
             under.add(id[0]);
         }
+        return id[0];
     }
 
     /* A provider with a model of pictures makes it; otherwise the agent's own drawing is what there is. */

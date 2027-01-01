@@ -16,6 +16,7 @@ import dev.jstech.agents.talk.Nesting;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** Reads what a provider says when it does not answer, whose shape both forms share: an {@code error} with words. */
 final class Failures {
@@ -27,6 +28,9 @@ final class Failures {
     private static final List<String> TOO_LONG = List.of("too long", "context length", "context window",
             "maximum context", "context size", "context limit", "maximum number of tokens", "prompt is too large");
     private static final Set<String> TOO_LONG_CODES = Set.of("context_length_exceeded", "exceed_context_size_error");
+    /* A model it has none of is said to be so with one code by some, and only in words by others. */
+    private static final Pattern NO_SUCH_MODEL = Pattern.compile("model.{0,80}(not found|not exist|unknown|invalid|not"
+            + " supported|not available)|(no such|unknown|invalid|unsupported) model");
     private static final int REQUEST_TOO_LARGE = 413;
     private static final int OVERLOADED = 529;
     private static final int LEAST_ERROR = 400;
@@ -50,7 +54,8 @@ final class Failures {
             case "rate_limit_error" -> Failure.Kind.TOO_MANY;
             case "overloaded_error" -> Failure.Kind.OVERLOADED;
             case "timeout_error" -> Failure.Kind.TOO_SLOW;
-            case "invalid_request_error" -> tooLong(told) ? Failure.Kind.TOO_LONG : Failure.Kind.REFUSED;
+            case "invalid_request_error" -> tooLong(told) ? Failure.Kind.TOO_LONG : noSuchModel(told)
+                    ? Failure.Kind.NO_MODEL : Failure.Kind.REFUSED;
             default -> status(told) > 0 ? kind(status(told), told) : tooLong(told) ? Failure.Kind.TOO_LONG
                     : Failure.Kind.BROKEN;
         };
@@ -71,6 +76,7 @@ final class Failures {
             case 429 -> Failure.Kind.TOO_MANY;
             case 503, OVERLOADED -> Failure.Kind.OVERLOADED;
             default -> tooLong(told) ? Failure.Kind.TOO_LONG
+                    : status < 500 && noSuchModel(told) ? Failure.Kind.NO_MODEL
                     : status >= 500 ? Failure.Kind.BROKEN : Failure.Kind.REFUSED;
         };
     }
@@ -79,6 +85,11 @@ final class Failures {
         final String words = told.words().toLowerCase(Locale.ROOT);
         return TOO_LONG_CODES.contains(told.code()) || TOO_LONG_CODES.contains(told.type())
                 || TOO_LONG.stream().anyMatch(words::contains);
+    }
+
+    private static boolean noSuchModel(final Told told) {
+        return told.param().equals("model") || told.code().equals("model_not_found")
+                || NO_SUCH_MODEL.matcher(told.words().toLowerCase(Locale.ROOT)).find();
     }
 
     /* The status an error's own code says, or 0 when it says none. */

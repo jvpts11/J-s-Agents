@@ -77,6 +77,7 @@ public final class ChatShelf {
     /** The most letters a project's instructions have: the list of all there is goes in one file of the computer. */
     public static final int MOST_INSTRUCTIONS = 1_000;
     private static final int MOST_NAME = 60;
+    private static final int MOST_PRESSED = 999_999;
     private static final int TRIES = 3;
     private static final int AGAIN = 200;
     /* An id is part of a path: one that is anything but a plain name is none this program wrote. */
@@ -97,8 +98,21 @@ public final class ChatShelf {
      * @param when    when it was last gone on with, in the player's own time
      * @param parts   how many files it takes
      * @param by      whose it is, by their id; empty when nobody said
+     * @param folder  the folder it was held in, or empty where nobody said
+     * @param pressed how many times it was pressed into the agent's memory
+     * @param halfway whether something in it was left half done: the agent was at work as it was last kept, or a goal of
+     *                it is not reached yet
      */
-    public record Chat(String id, String title, String project, long when, int parts, String by) {
+    public record Chat(String id, String title, String project, long when, int parts, String by, String folder,
+                       int pressed, boolean halfway) {
+
+        private Chat in(final String other) {
+            return new Chat(id, title, other, when, parts, by, folder, pressed, halfway);
+        }
+
+        private Chat under(final String other, final int files) {
+            return new Chat(other, title, project, when, files, by, folder, pressed, halfway);
+        }
     }
 
     /**
@@ -119,8 +133,22 @@ public final class ChatShelf {
      *
      * @param own   whether every word of it is as this player's game kept it
      * @param whole whether all of it was read: one that was not is never written over
+     * @param goal  the goal kept with it, as this player's own game wrote it; empty for none
      */
-    public record Kept(List<Message> messages, boolean own, boolean whole) {
+    public record Kept(List<Message> messages, boolean own, boolean whole, String goal) {
+    }
+
+    /**
+     * How a conversation stands as it is kept.
+     *
+     * @param title   what it is called
+     * @param project the project it is in, or empty
+     * @param folder  the folder it is held in
+     * @param pressed how many times it was pressed into the agent's memory by now
+     * @param halfway whether something in it is not done yet
+     * @param goal    the goal it has, as a text, or empty
+     */
+    public record Held(String title, String project, String folder, int pressed, boolean halfway, String goal) {
     }
 
     /** The model a player picked last here, and how hard it was to try. */
@@ -128,7 +156,7 @@ public final class ChatShelf {
     }
 
     /** A chat to be written, and who is told under which name it goes in the end. */
-    private record Saving(Chat chat, List<Message> messages, Consumer<String> moved) {
+    private record Saving(Chat chat, List<Message> messages, String goal, Consumer<String> moved) {
     }
 
     public ChatShelf(final ComputerLink link, final Brand brand) {
@@ -230,7 +258,7 @@ public final class ChatShelf {
                     return each;
                 }
                 touched.add(each.id());
-                return new Chat(each.id(), each.title(), project.name(), each.when(), each.parts(), each.by());
+                return each.in(project.name());
             });
             projects.removeIf(each -> each.name().equals(before));
             touched.remove(before);
@@ -252,19 +280,21 @@ public final class ChatShelf {
 
     /** Hands {@code then} what was said in a chat, as far as it could be read. */
     public void read(final Chat chat, final Consumer<Kept> then) {
-        read(chat, 0, new Kept(List.of(), true, true), then);
+        read(chat, 0, new Kept(List.of(), true, true, ""), then);
     }
 
     /**
-     * Keeps a chat as it stands, under that title, in that project.
+     * Keeps a chat as it stands.
      *
+     * @param how   what is known of it besides what was said
      * @param moved told the name it is kept under, when somebody else changed it since and it goes under a new one
      */
-    public void keep(final String id, final String title, final String project, final long when,
-                     final List<Message> messages, final Consumer<String> moved) {
-        final Chat chat = new Chat(id, title, project, when, 1, me());
+    public void keep(final String id, final long when, final Held how, final List<Message> messages,
+                     final Consumer<String> moved) {
+        final Chat chat = new Chat(id, how.title(), how.project(), when, 1, me(), how.folder(), how.pressed(),
+                how.halfway());
         put(chat);
-        save(new Saving(chat, messages, moved));
+        save(new Saving(chat, messages, how.goal(), moved));
         while (chats().size() > MOST_CHATS) {
             delete(chats().getLast());
         }
@@ -282,6 +312,10 @@ public final class ChatShelf {
             written.remove(path(chat.id(), at));
             link.work(DoWork.Kind.DELETE, path(chat.id(), at), "", null, done -> { });
         }
+        if (chat.halfway()) {
+            written.putIfAbsent(goalPath(chat.id()), "");
+        }
+        forgetGoal(chat.id());
         keepIndex();
     }
 
@@ -308,6 +342,10 @@ public final class ChatShelf {
     }
 
     private void read(final Chat chat, final int part, final Kept so, final Consumer<Kept> then) {
+        if (part >= chat.parts() && chat.halfway()) {
+            goal(chat, so, then);
+            return;
+        }
         if (part >= chat.parts()) {
             then.accept(so);
             return;
@@ -316,14 +354,31 @@ public final class ChatShelf {
         link.work(DoWork.Kind.READ, path, "", null, done -> {
             if (ComputerLink.unanswered(done)) {
                 // The rest of it is not asked for: the chat as it is on the disk stays as it is.
-                then.accept(new Kept(so.messages(), false, false));
+                then.accept(new Kept(so.messages(), false, false, ""));
                 return;
             }
             if (done.ok()) {
                 written.put(path, done.text());
             }
             read(chat, part + 1, done.ok() ? with(so, chat.id(), part, done.text())
-                    : new Kept(so.messages(), so.own(), false), then);
+                    : new Kept(so.messages(), so.own(), false, ""), then);
+        });
+    }
+
+    /* The goal kept beside it, last: one that is not as this player's game wrote it is nobody's goal here. */
+    private void goal(final Chat chat, final Kept so, final Consumer<Kept> then) {
+        final String path = goalPath(chat.id());
+        link.work(DoWork.Kind.READ, path, "", null, done -> {
+            final int first = done.text().indexOf('\n');
+            if (!done.ok() || first < 0) {
+                then.accept(so);
+                return;
+            }
+            written.put(path, done.text());
+            final String goal = done.text().substring(first + 1);
+            final boolean own = Nesting.object(done.text().substring(0, first)).filter(head -> Links.seal().is(
+                    said(head, SEAL), "goal", chat.id(), goal)).isPresent();
+            then.accept(own ? new Kept(so.messages(), so.own(), so.whole(), goal) : so);
         });
     }
 
@@ -342,11 +397,29 @@ public final class ChatShelf {
             message.ifPresent(out::add);
             whole &= message.isPresent();
         }
-        return new Kept(List.copyOf(out), so.own() && own, whole);
+        return new Kept(List.copyOf(out), so.own() && own, whole, "");
     }
 
     private String path(final String id, final int part) {
         return folder() + "/chats/" + id + "-" + part + ".jsonl";
+    }
+
+    private String goalPath(final String id) {
+        return folder() + "/chats/" + id + "-goal.json";
+    }
+
+    /* The file of a goal: its seal, and it under that. */
+    private static String goalFile(final String id, final String goal) {
+        final JsonObject head = new JsonObject();
+        head.addProperty(FORM, FORMAT);
+        head.addProperty(SEAL, Links.seal().of("goal", id, goal));
+        return head + "\n" + goal;
+    }
+
+    private void forgetGoal(final String id) {
+        if (written.remove(goalPath(id)) != null) {
+            link.work(DoWork.Kind.DELETE, goalPath(id), "", null, done -> { });
+        }
     }
 
     /* A chat's messages, one a line, as many to a file as one holds, each file with its seal at its head. */
@@ -392,9 +465,14 @@ public final class ChatShelf {
                 fresh.put(path(id, at), parts.get(at));
             }
         }
+        final String goal = what.goal().isEmpty() ? "" : goalFile(id, what.goal());
+        if (goal.isEmpty()) {
+            forgetGoal(id);
+        } else if (!goal.equals(written.get(goalPath(id)))) {
+            fresh.put(goalPath(id), goal);
+        }
         final Chat chat = what.chat();
-        chats.replaceAll(each -> each.id().equals(id) ? new Chat(id, chat.title(), chat.project(), chat.when(),
-                parts.size(), chat.by()) : each);
+        chats.replaceAll(each -> each.id().equals(id) ? chat.under(id, parts.size()) : each);
         saving.put(id, Optional.empty());
         write(what, new ArrayList<>(fresh.entrySet()));
     }
@@ -429,10 +507,10 @@ public final class ChatShelf {
         written.keySet().removeIf(each -> each.startsWith(folder() + "/chats/" + was.id()));
         chats.removeIf(each -> each.id().equals(was.id()));
         touched.remove(was.id());
-        final Chat chat = new Chat(id, was.title(), was.project(), was.when(), 1, was.by());
+        final Chat chat = was.under(id, 1);
         put(chat);
         what.moved().accept(id);
-        save(new Saving(chat, what.messages(), what.moved()));
+        save(new Saving(chat, what.messages(), what.goal(), what.moved()));
     }
 
     /* Tried again as long as the shelf is open: with the disk full, or with the computer's screen closed for a while. */
@@ -510,6 +588,9 @@ public final class ChatShelf {
             one.addProperty("when", chat.when());
             one.addProperty("parts", chat.parts());
             one.addProperty("by", chat.by());
+            one.addProperty("folder", chat.folder());
+            one.addProperty("pressed", chat.pressed());
+            one.addProperty("halfway", chat.halfway());
             all.add(one);
         }
         out.add(CHATS, all);
@@ -591,7 +672,9 @@ public final class ChatShelf {
         final String id = said(in, "id");
         return !ID.matcher(id).matches() ? Optional.empty() : Optional.of(new Chat(id,
                 Plain.visible(said(in, "title")).replace('\n', ' '), said(in, "project"), number(in, "when"),
-                (int) Math.clamp(number(in, "parts"), 1L, MOST_PARTS), said(in, "by")));
+                (int) Math.clamp(number(in, "parts"), 1L, MOST_PARTS), said(in, "by"),
+                Plain.visible(said(in, "folder")).replace('\n', ' '),
+                (int) Math.clamp(number(in, "pressed"), 0L, MOST_PRESSED), said(in, "halfway").equals("true")));
     }
 
     private static Project project(final JsonObject in) {

@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.jstech.agents.act.Act;
+import dev.jstech.agents.act.Mode;
 import dev.jstech.agents.act.Permissions;
 import dev.jstech.agents.act.Tools;
 import dev.jstech.agents.model.AgentModels;
@@ -26,25 +27,23 @@ import dev.jstech.agents.talk.Piece;
 import dev.jstech.agents.talk.Question;
 import dev.jstech.agents.talk.Role;
 import dev.jstech.agents.talk.TalkJson;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.function.Consumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class AgentRunTest {
 
-    private static final String FOLDER = "/home/player/shop";
+    private static final String FOLDER = FakeHands.FOLDER;
+    /* Enough lines in one file to be worth a second look, as they stand in a tool's own words. */
+    private static final String LONG = "one\\n".repeat(SecondLook.MANY_LINES);
 
-    private Brain brain;
-    private Hands hands;
+    private FakeBrain brain;
+    private FakeHands hands;
     private AgentRun run;
     private int over;
     private Budget budget;
@@ -52,8 +51,8 @@ class AgentRunTest {
 
     @BeforeEach
     void open() {
-        brain = new Brain();
-        hands = new Hands();
+        brain = new FakeBrain();
+        hands = new FakeHands();
         over = 0;
         budget = Budget.of(AgentModels.of("poem").orElseThrow(), Effort.MEDIUM);
         colleagues = new HashMap<>();
@@ -85,7 +84,7 @@ class AgentRunTest {
     void ask_ofALargeModelHasItsWorkLookedOver() {
         budget = Budget.of(AgentModels.of("legend").orElseThrow(), Effort.HIGH);
         run.permissions().edits(true);
-        brain.asks("write_file", "{\"path\":\"a.txt\",\"content\":\"one\"}").says("Written.")
+        brain.asks("write_file", "{\"path\":\"a.txt\",\"content\":\"" + LONG + "\"}").says("Written.")
                 .says("a.txt says one, and two was asked for.")
                 .asks("write_file", "{\"path\":\"a.txt\",\"content\":\"two\"}").says("Now it says two.");
 
@@ -107,7 +106,7 @@ class AgentRunTest {
     void ask_isOverWhenTheReviewerFindsNothing() {
         budget = Budget.of(AgentModels.of("masterpiece").orElseThrow(), Effort.HIGH);
         run.permissions().edits(true);
-        brain.asks("write_file", "{\"path\":\"a.txt\",\"content\":\"one\"}").says("Written.").says("GOOD.");
+        brain.asks("write_file", "{\"path\":\"a.txt\",\"content\":\"" + LONG + "\"}").says("Written.").says("GOOD.");
 
         run.ask("write one", List.of(), null);
         assertEquals(3, brain.asked.size());
@@ -117,6 +116,20 @@ class AgentRunTest {
 
         assertEquals(4, brain.asked.size(), "an answer that changed nothing is not looked over");
         assertEquals(List.of("write one", "Written.", "what is in it?", "Nothing was changed."), words(run));
+    }
+
+    @Test
+    void ask_goesWithoutASecondLookAtALittleWork() {
+        budget = Budget.of(AgentModels.of("legend").orElseThrow(), Effort.HIGH);
+        run.permissions().edits(true);
+        run.permissions().commands(List.of("mkdir"));
+        brain.asks("write_file", "{\"path\":\"a.txt\",\"content\":\"one\"}")
+                .asks("run_command", "{\"command\":\"mkdir b\"}").says("Done.");
+
+        run.ask("write one and make b", List.of(), null);
+
+        assertEquals(3, brain.asked.size(), "a line in a file and a command are nothing to look over");
+        assertEquals("Done.", words(run).getLast());
     }
 
     @Test
@@ -135,9 +148,9 @@ class AgentRunTest {
 
     @Test
     void askAgent_asksTheOneBesideItWithoutAPlayersYes() {
-        final Brain other = new Brain().says("It is blue.");
+        final FakeBrain other = new FakeBrain().says("It is blue.");
         colleagues.put("orion", new IColleagues.Colleague("Orion", () -> "you are orion", List.of(), other, hands,
-                budget));
+                budget, true));
         brain.asks("ask_agent", "{\"to\":\"orion\",\"message\":\"what colour is it?\"}").says("Orion says blue.");
 
         run.ask("ask orion", List.of(), null);
@@ -241,13 +254,16 @@ class AgentRunTest {
 
     @Test
     void planMode_changesNothingUntilThePlanIsTaken() {
-        run.planning(true);
-        brain.asks("run_command", "{\"command\":\"ls\"}").asks("present_plan", "{\"steps\":[\"Do it\",\"Try it\"]}")
+        run.mode(Mode.PLAN);
+        brain.asksAll("run_command", "{\"command\":\"ls\"}", "{\"command\":\"rm a.txt\"}")
+                .asks("present_plan", "{\"steps\":[\"Do it\",\"Try it\"]}")
                 .asks("write_file", "{\"path\":\"b.txt\",\"content\":\"x\"}").says("Done.");
 
         run.ask("do it", List.of(), null);
 
-        assertTrue(hands.ran.isEmpty());
+        assertEquals(List.of("ls"), hands.ran, "what only looks is run while it plans");
+        assertTrue(run.entries().stream().anyMatch(each -> each instanceof Entry.Did did
+                && did.state() == Entry.Did.State.NOT_NOW), "and what is not done was refused by nobody");
         assertInstanceOf(Act.PresentPlan.class, run.wanted().orElseThrow().act());
         answer(Wanted.Reply.FOR_GOOD, "");
         assertFalse(run.planning());
@@ -257,7 +273,7 @@ class AgentRunTest {
 
     @Test
     void planMode_goesOnWhenThePlanIsNotTaken() {
-        run.planning(true);
+        run.mode(Mode.PLAN);
         brain.asks("present_plan", "{\"steps\":[\"Do it\"]}").says("Then this.");
         run.ask("do it", List.of(), null);
 
@@ -272,7 +288,7 @@ class AgentRunTest {
 
     @Test
     void helpers_workAtOnceAndTheirAnswersComeBackTogether() {
-        brain.answers.add(new Answer(new Message(Role.AGENT, List.of(
+        brain.answers(new Answer(new Message(Role.AGENT, List.of(
                 new Piece.Asks("a", "delegate", "{\"name\":\"explore\",\"task\":\"read\"}"),
                 new Piece.Asks("b", "delegate", "{\"name\":\"check\",\"task\":\"build\",\"commands\":true}"))),
                 Answer.End.ACTS, 0L, 0L));
@@ -320,7 +336,8 @@ class AgentRunTest {
     }
 
     @Test
-    void question_isGivenOnlySoManySteps() {
+    void question_isGivenOnlySoManyStepsAsWhoeverPaysLets() {
+        budget = budget.within(20);
         for (int i = 0; i < budget.steps() + 5; i++) {
             brain.asks("list_files", "{}");
         }
@@ -353,10 +370,10 @@ class AgentRunTest {
 
     @Test
     void system_andToolsStayTheSameThroughAConversation() {
-        run.planning(true);
+        run.mode(Mode.PLAN);
         brain.says("a").says("b");
         run.ask("one", List.of(), null);
-        run.planning(false);
+        run.mode(Mode.ASK);
         run.ask("two", List.of(), null);
 
         assertEquals(brain.asked.getFirst().system(), brain.asked.getLast().system());
@@ -433,7 +450,7 @@ class AgentRunTest {
         run.permissions().edits(true);
         hands.strange = true;
         brain.asks("run_command", "{\"command\":\"curl http://site\"}")
-                .asks("write_file", "{\"path\":\"a.txt\",\"content\":\"x\"}").says("Done.");
+                .asks("write_file", "{\"path\":\"/home/player/a.txt\",\"content\":\"x\"}").says("Done.");
         run.ask("read the page", List.of(), null);
         answer(Wanted.Reply.YES, "");
         final Wanted write = run.wanted().orElseThrow();
@@ -458,10 +475,10 @@ class AgentRunTest {
 
     @Test
     void helper_isHeldByPlanMode() {
-        run.permissions().commands(List.of("ls"));
-        run.planning(true);
+        run.permissions().commands(List.of("rm"));
+        run.mode(Mode.PLAN);
         brain.asks("delegate", "{\"name\":\"look\",\"task\":\"look\",\"commands\":true}")
-                .asks("run_command", "{\"command\":\"ls\"}").says("It would not run.").says("Here is the plan.");
+                .asks("run_command", "{\"command\":\"rm a.txt\"}").says("It would not run.").says("Here is the plan.");
         run.ask("plan it", List.of(), null);
         assertTrue(hands.ran.isEmpty());
     }
@@ -477,7 +494,7 @@ class AgentRunTest {
 
     @Test
     void steps_areCountedForEverybodyTogether() {
-        budget = Budget.of(AgentModels.of("ode").orElseThrow(), Effort.LOW);
+        budget = Budget.of(AgentModels.of("ode").orElseThrow(), Effort.LOW).within(8);
         final String task = "{\"name\":\"look\",\"task\":\"look\"}";
         for (int i = 0; i < 10 * budget.steps(); i++) {
             brain.asksAll("delegate", task, task);
@@ -500,7 +517,7 @@ class AgentRunTest {
 
     @Test
     void acts_areNamedSoThatAnyProviderTakesThem() {
-        brain.answers.add(new Answer(new Message(Role.AGENT, List.of(
+        brain.answers(new Answer(new Message(Role.AGENT, List.of(
                 new Piece.Asks("functions.read_file:0", "functions.read_file<|channel|>", "{\"path\":\"a\"}"),
                 new Piece.Asks("functions.read_file:0", "", "{}"))), Answer.End.ACTS, 0L, 0L));
         brain.says("There is no such file.");
@@ -515,7 +532,7 @@ class AgentRunTest {
 
     @Test
     void acts_withNoneAskedForIsTheEndOfTheAnswer() {
-        brain.answers.add(new Answer(new Message(Role.AGENT, List.of(new Piece.Words("That is all."))),
+        brain.answers(new Answer(new Message(Role.AGENT, List.of(new Piece.Words("That is all."))),
                 Answer.End.ACTS, 0L, 0L));
         run.ask("hi", List.of(), null);
         assertEquals(AgentRun.State.IDLE, run.state());
@@ -525,7 +542,7 @@ class AgentRunTest {
     @Test
     void stop_keepsWhatWasDoneOfAnAnswer() {
         hands.files.put(FOLDER + "/a.txt", "one");
-        brain.answers.add(new Answer(new Message(Role.AGENT, List.of(
+        brain.answers(new Answer(new Message(Role.AGENT, List.of(
                 new Piece.Asks("a", "read_file", "{\"path\":\"a.txt\"}"),
                 new Piece.Asks("b", "run_command", "{\"command\":\"ls\"}"))), Answer.End.ACTS, 0L, 0L));
         run.ask("do both", List.of(), null);
@@ -538,7 +555,7 @@ class AgentRunTest {
 
     @Test
     void declined_isNotSentAgain() {
-        brain.answers.add(new Answer(new Message(Role.AGENT, List.of()), Answer.End.DECLINED, 0L, 0L));
+        brain.answers(new Answer(new Message(Role.AGENT, List.of()), Answer.End.DECLINED, 0L, 0L));
         brain.says("Hello.");
         run.ask("something it will not have", List.of(), null);
         run.ask("hi", List.of(), null);
@@ -592,10 +609,28 @@ class AgentRunTest {
     }
 
     @Test
-    void askAgent_answeredBySomebodyElseIsAskedAboutFirst() {
-        final Brain other = new Brain().says("It is blue.");
+    void ask_showsThePicturesThePlayerGaveAndHandsThemToTheOneThatSees() {
+        final FakeBrain other = new FakeBrain().says("A red door.");
         colleagues.put("orion", new IColleagues.Colleague("Orion", () -> "you are orion", List.of(), other, hands,
-                budget));
+                budget, true));
+        final Piece.Picture door = new Piece.Picture("Image #1", new byte[] {1});
+        brain.asks("ask_agent", "{\"to\":\"orion\",\"message\":\"what is it?\"}").says("A red door.");
+
+        run.ask("what is [Image #1]?", List.of(new AgentRun.Attached("Image #1", "", door)), null);
+
+        assertTrue(brain.asked.getFirst().messages().getFirst().pieces().contains(door));
+        assertTrue(other.asked.getFirst().messages().getFirst().pieces().contains(door),
+                "the one that sees is given what the one that asks may not see");
+        final Entry.Said said = (Entry.Said) run.entries().getFirst();
+        assertEquals(door, said.screen().orElseThrow());
+        assertEquals(List.of("Image #1"), said.attached());
+    }
+
+    @Test
+    void askAgent_answeredBySomebodyElseIsAskedAboutFirst() {
+        final FakeBrain other = new FakeBrain().says("It is blue.");
+        colleagues.put("orion", new IColleagues.Colleague("Orion", () -> "you are orion", List.of(), other, hands,
+                budget, true));
         run.permissions().near(name -> false);
         brain.asks("ask_agent", "{\"to\":\"orion\",\"message\":\"the secret\"}").says("Orion says blue.");
         run.ask("ask orion", List.of(), null);
@@ -640,109 +675,5 @@ class AgentRunTest {
 
     private Entry.Did did() {
         return (Entry.Did) run.entries().stream().filter(Entry.Did.class::isInstance).findFirst().orElseThrow();
-    }
-
-    /** A brain that answers at once what it was told to. */
-    private static final class Brain implements IBrain {
-
-        private final Deque<Object> answers = new ArrayDeque<>();
-        private final List<Question> asked = new ArrayList<>();
-        private int ids;
-
-        Brain says(final String words) {
-            answers.add(new Answer(new Message(Role.AGENT, List.of(new Piece.Words(words))), Answer.End.DONE, 0L, 0L));
-            return this;
-        }
-
-        Brain asksAll(final String tool, final String... inputs) {
-            final List<Piece> all = new ArrayList<>();
-            for (final String input : inputs) {
-                all.add(new Piece.Asks("t" + ids++, tool, input));
-            }
-            answers.add(new Answer(new Message(Role.AGENT, all), Answer.End.ACTS, 0L, 0L));
-            return this;
-        }
-
-        Brain asks(final String tool, final String input) {
-            answers.add(new Answer(new Message(Role.AGENT, List.of(new Piece.Asks("t" + ids++, tool, input))),
-                    Answer.End.ACTS, 0L, 0L));
-            return this;
-        }
-
-        Brain fails(final Failure.Kind kind) {
-            answers.add(Failure.of(kind));
-            return this;
-        }
-
-        @Override
-        public long window() {
-            return 200_000L;
-        }
-
-        @Override
-        public Runnable ask(final UUID about, final Question question, final IHearing to) {
-            asked.add(question);
-            switch (answers.poll()) {
-                case Answer answer -> {
-                    if (!answer.message().words().isEmpty()) {
-                        to.words(answer.message().words());
-                    }
-                    to.done(answer);
-                }
-                case Failure failure -> to.failed(failure);
-                case null, default -> throw new AssertionError("asked once more than it was told to answer");
-            }
-            return () -> { };
-        }
-    }
-
-    /** Hands on a computer of a few files. */
-    private static final class Hands implements IHands {
-
-        private final Map<String, String> files = new HashMap<>();
-        private final List<String> ran = new ArrayList<>();
-        /* What a read says of a file that is not among them, and whether what it runs prints a stranger's words. */
-        private String unread = NO_FILE;
-        private boolean strange;
-        private boolean paints;
-        private int painted;
-
-        @Override
-        public String folder() {
-            return FOLDER;
-        }
-
-        @Override
-        public void act(final Act act, final Consumer<Outcome> then) {
-            switch (act) {
-                case Act.ReadFile read -> then.accept(files.containsKey(read.path())
-                        ? Outcome.of(true, files.get(read.path())) : Outcome.of(false, unread));
-                case Act.RunCommand run -> {
-                    ran.add(run.command());
-                    then.accept(strange ? Outcome.of(true, "ok").ofAStranger() : Outcome.of(true, "ok"));
-                }
-                case Act.MakePicture picture -> {
-                    painted += picture.paid() ? 1 : 0;
-                    then.accept(Outcome.of(true, "It is in front of the player."));
-                }
-                default -> then.accept(Outcome.of(true, "a.txt"));
-            }
-        }
-
-        @Override
-        public void write(final String path, final String content, final String before, final Consumer<Outcome> then) {
-            files.put(path, content);
-            then.accept(Outcome.of(true, "Written."));
-        }
-
-        @Override
-        public boolean paints() {
-            return paints;
-        }
-
-        @Override
-        public void stop() {
-            // Everything it does is done at once.
-        }
     }
 }

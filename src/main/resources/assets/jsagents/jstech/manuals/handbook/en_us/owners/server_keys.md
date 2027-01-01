@@ -35,6 +35,8 @@ A question of more than 60 steps counts as one more for each 60 it goes on.
 ## Effort, and agents at work
 
 - `most_effort`: the hardest an agent tries with your keys, whatever its player picked. High unless changed.
+- `most_steps`: how many times one question may ask your provider before it has to end. 0 unless changed, which is as often as the work takes.
+- `auto_mode`: whether players may have an agent go on by itself here, whoever's keys answer ([](jsagents:ways_of_working)). True unless changed; with false a goal is still worked at, asking on the way.
 - `wakes_an_hour`: how many times an hour each agent left at work may wake, whoever's keys answer for it. 30 unless changed, and 0 lets nobody leave one. They ask with your keys while their player is away, where the player agreed to that.
 - `/jsagents duties` lists the agents at work, and with `pause` or `retire` and a name, an address or a player holds them off or takes them off.
 

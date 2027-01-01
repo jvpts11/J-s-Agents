@@ -40,6 +40,7 @@ final class DutyRun {
             + " can without it, and say in your last words what you would need.";
     private static final String STRANGE = "You read what a stranger wrote, so until you wake again you can only look."
             + " Do what you can without it, and say in your last words what is left.";
+    private static final int MOST_STEPS = 120;
     /* All it may type for somebody its player did not name. */
     private static final List<String> LOOKS = List.of("iql query");
 
@@ -145,7 +146,8 @@ final class DutyRun {
 
     /* Looked over only when it writes files: one that types a statement every ten minutes would pay twice for each. */
     private static Budget budget(final Duty duty) {
-        final Budget whole = Budget.of(duty.runsOn(), duty.effort());
+        // With nobody there to stop it, it is held to a number of steps no honest work comes near.
+        final Budget whole = Budget.of(duty.runsOn(), duty.effort()).within(MOST_STEPS);
         return duty.folders().isEmpty() ? whole.unseen() : whole;
     }
 

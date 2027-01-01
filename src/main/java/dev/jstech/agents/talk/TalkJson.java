@@ -33,6 +33,8 @@ public final class TalkJson {
     private static final String ASIDE = "aside";
     /* What a tool of the agents is called, which is all a server lets a player's game offer its model. */
     private static final Pattern TOOL = Pattern.compile("[a-z_]{1,40}");
+    /** What the name of a picture is said to be from, where its name is all that is kept of it. */
+    public static final String PICTURE = "a picture";
     /** Where what came of an action was from, in a conversation kept before that was kept with it. */
     static final String EARLIER = "an earlier conversation";
 
@@ -49,7 +51,7 @@ public final class TalkJson {
         final JsonArray pieces = new JsonArray();
         for (final Piece piece : message.pieces()) {
             if (piece instanceof Piece.Picture picture) {
-                pieces.add(json(new Piece.Words("[picture: " + picture.name() + "]", "a picture")));
+                pieces.add(json(new Piece.Words("[picture: " + picture.name() + "]", PICTURE)));
             } else if (!(piece instanceof Piece.Thought)) {
                 pieces.add(json(piece));
             }

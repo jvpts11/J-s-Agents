@@ -24,6 +24,10 @@ public interface IAnswerListener {
     default void asking(final String tool) {
     }
 
+    /** More of what that tool is given, as the JSON it is, cut anywhere. */
+    default void giving(final String more) {
+    }
+
     /** The whole answer. */
     void done(Answer answer);
 

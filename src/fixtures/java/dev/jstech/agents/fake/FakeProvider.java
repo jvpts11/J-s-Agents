@@ -61,7 +61,7 @@ public final class FakeProvider implements AutoCloseable {
 
     /** One reply it gives, in the order they were told to it. */
     private record Reply(String words, String thought, List<Act> acts, int status, String error, long pause,
-                         boolean breaks) {
+                         boolean breaks, boolean cut) {
     }
 
     /** What it says to one of those who ask it, or to all of them. */
@@ -81,7 +81,7 @@ public final class FakeProvider implements AutoCloseable {
 
         /** Next it says these words and asks for these actions. */
         public Voice asks(final String words, final Act... acts) {
-            replies.add(new Reply(words, "", List.of(acts), 200, "", 0L, false));
+            replies.add(new Reply(words, "", List.of(acts), 200, "", 0L, false, false));
             return this;
         }
     }
@@ -125,37 +125,49 @@ public final class FakeProvider implements AutoCloseable {
 
     /** Next it says these words. */
     public FakeProvider says(final String words) {
-        everybody.replies.add(new Reply(words, "", List.of(), 200, "", 0L, false));
+        everybody.replies.add(new Reply(words, "", List.of(), 200, "", 0L, false, false));
         return this;
     }
 
     /** Next it thinks, and says these words. */
     public FakeProvider thinksAndSays(final String thought, final String words, final Act... acts) {
-        everybody.replies.add(new Reply(words, thought, List.of(acts), 200, "", 0L, false));
+        everybody.replies.add(new Reply(words, thought, List.of(acts), 200, "", 0L, false, false));
         return this;
     }
 
     /** Next it says these words and asks for these actions. */
     public FakeProvider asks(final String words, final Act... acts) {
-        everybody.replies.add(new Reply(words, "", List.of(acts), 200, "", 0L, false));
+        everybody.replies.add(new Reply(words, "", List.of(acts), 200, "", 0L, false, false));
         return this;
     }
 
     /** Next it says these words, {@code millis} after each few letters. */
     public FakeProvider saysSlowly(final String words, final long millis) {
-        everybody.replies.add(new Reply(words, "", List.of(), 200, "", millis, false));
+        everybody.replies.add(new Reply(words, "", List.of(), 200, "", millis, false, false));
+        return this;
+    }
+
+    /** Next it says these words and asks for these actions, {@code millis} after each few letters of all of it. */
+    public FakeProvider asksSlowly(final String words, final long millis, final Act... acts) {
+        everybody.replies.add(new Reply(words, "", List.of(acts), 200, "", millis, false, false));
+        return this;
+    }
+
+    /** Next it says these words, and stops there for having said as much as it says at once. */
+    public FakeProvider cuts(final String words) {
+        everybody.replies.add(new Reply(words, "", List.of(), 200, "", 0L, false, true));
         return this;
     }
 
     /** Next it begins with these words and closes the line on them. */
     public FakeProvider breaksAfter(final String words) {
-        everybody.replies.add(new Reply(words, "", List.of(), 200, "", 0L, true));
+        everybody.replies.add(new Reply(words, "", List.of(), 200, "", 0L, true, false));
         return this;
     }
 
     /** Next it answers with an error of that status, saying {@code body}. */
     public FakeProvider fails(final int status, final String body) {
-        everybody.replies.add(new Reply("", "", List.of(), status, body, 0L, false));
+        everybody.replies.add(new Reply("", "", List.of(), status, body, 0L, false, false));
         return this;
     }
 
@@ -208,7 +220,7 @@ public final class FakeProvider implements AutoCloseable {
                     .orElse(everybody).replies.poll();
             // Asked once more than it was told of: what costs a player money is never let pass unseen.
             final Reply reply = next == null ? new Reply("", "", List.of(), 418, "{\"error\":{\"message\":"
-                    + "\"nobody told this test's provider what to answer\"}}", 0L, false) : next;
+                    + "\"nobody told this test's provider what to answer\"}}", 0L, false, false) : next;
             if (reply.status() != 200) {
                 whole(exchange, reply.status(), reply.error());
                 return;
@@ -274,7 +286,8 @@ public final class FakeProvider implements AutoCloseable {
             out.add(shut(at++));
         }
         out.add(named("message_delta", "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\""
-                + (reply.acts().isEmpty() ? "end_turn" : "tool_use") + "\"},\"usage\":{\"output_tokens\":15}}"));
+                + (reply.cut() ? "max_tokens" : reply.acts().isEmpty() ? "end_turn" : "tool_use")
+                + "\"},\"usage\":{\"output_tokens\":15}}"));
         out.add(named("message_stop", "{\"type\":\"message_stop\"}"));
         return out;
     }
@@ -301,7 +314,7 @@ public final class FakeProvider implements AutoCloseable {
             }
         }
         out.add("data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\""
-                + (reply.acts().isEmpty() ? "stop" : "tool_calls") + "\"}]}\n\n");
+                + (reply.cut() ? "length" : reply.acts().isEmpty() ? "stop" : "tool_calls") + "\"}]}\n\n");
         out.add("data: {\"choices\":[],\"usage\":{\"prompt_tokens\":125,\"completion_tokens\":15}}\n\n");
         out.add("data: [DONE]\n\n");
         return out;

@@ -12,14 +12,21 @@ import dev.jstech.agents.act.Diff;
 import dev.jstech.agents.client.ActWords;
 import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.client.DutyTexts;
+import dev.jstech.agents.client.Reveal;
+import dev.jstech.agents.client.WorkTexts;
 import dev.jstech.agents.client.link.AgentSession;
 import dev.jstech.agents.client.window.FirstRunScreen;
+import dev.jstech.agents.content.AgentOptions;
 import dev.jstech.agents.model.Brand;
 import dev.jstech.agents.run.AgentRun;
 import dev.jstech.agents.run.Entry;
+import dev.jstech.agents.run.Goal;
+import dev.jstech.agents.run.Making;
 import dev.jstech.agents.run.Telling;
 import dev.jstech.agents.run.Wanted;
+import dev.jstech.agents.talk.Tokens;
 import dev.jstech.agents.text.Marked;
+import dev.jstech.agents.text.Plain;
 import dev.jstech.agents.text.Wrap;
 import dev.jstech.computers.api.client.ITerminal;
 import dev.jstech.computers.api.client.TerminalProgram;
@@ -31,7 +38,6 @@ import dev.jstech.core.text.TextKey;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.glfw.GLFW;
@@ -45,20 +51,31 @@ public final class TomeTerminal extends TerminalProgram {
     private AgentSession session;
     private String folder = "";
     private String request = "";
+    private Opening.How how = Opening.How.USUAL;
     /* Whether the request is the player's own: typed by them, or agreed to with Enter when it was not. */
     private boolean agreed;
     private boolean asked;
     private boolean over;
     private boolean left;
+    /* Where what came of the request begins, in a conversation it goes on with; and whether that one was opened. */
+    private int from;
+    private boolean opened;
     private String answered = "";
     private KeptPictures pictures;
+    private final Reveal reveal = new Reveal();
     private int up;
     /* The line what is asked about begins on, the change over the question with it; NONE while nothing is asked. */
     private int asks = NONE;
 
     private static final int NONE = -1;
     private static final int MOST_PRINTED = 12;
+    private static final int MOST_LINES = 16;
+    private static final int INDENT = 3;
     private static final int BLINK = 500;
+    private static final int SPIN_BEAT = 120;
+    private static final String SPIN = "|/-\\";
+    private static final String TICK = "\u221A";
+    private static final String CROSS = "x";
 
     @Override
     public void opened(final ITerminal terminal) {
@@ -66,9 +83,11 @@ public final class TomeTerminal extends TerminalProgram {
         folder = told.folder();
         request = told.request();
         agreed = told.typed();
+        how = told.how();
         session = new AgentSession(terminal.computer(), Brand.GFT, true, folder);
         pictures = new KeptPictures(session);
-        told.effort().ifPresent(session::effort);
+        how.effort().ifPresent(session::effort);
+        how.mode().ifPresent(session::mode);
         FirstRunScreen.before(Brand.GFT, session);
     }
 
@@ -78,16 +97,21 @@ public final class TomeTerminal extends TerminalProgram {
         final TerminalLook.Inks inks = TerminalLook.of(Brand.GFT);
         final TextScreen screen = new TextScreen(columns, rows, inks.words(), inks.ground());
         final Scroll scroll = new Scroll(columns - 2 * TerminalLook.MARGIN);
-        scroll.line(run(shown(folder) + (unix() ? "$ " : "> ") + Brand.GFT.command(), inks.words()),
+        scroll.line(run(shown(folder) + (unix() ? "$ " : "> ") + typed(), inks.words()),
                 run(request.isEmpty() ? "" : " \"" + request.replace("\n", " ") + "\"", inks.script()));
         asks = NONE;
         body(scroll, inks, false);
         question(scroll, inks);
+        final int foot = session.run().busy() && session.run().wanted().isEmpty() ? 2 : 0;
+        final int room = Math.max(1, rows - foot);
         final int all = scroll.lines().size();
-        up = Math.clamp(up, 0, Math.max(0, all - rows));
-        final int from = Math.max(0, all - rows - up);
-        scroll.on(screen, from, rows, 0);
-        session.run().wanted().ifPresent(wanted -> CodeView.asked(screen, inks, wanted, from - asks, columns));
+        up = Math.clamp(up, 0, Math.max(0, all - room));
+        final int first = Math.max(0, all - room - up);
+        scroll.on(screen, first, room, 0);
+        if (foot > 0) {
+            foot(screen, inks, Math.min(all - first + 1, rows - 1));
+        }
+        session.run().wanted().ifPresent(wanted -> CodeView.asked(screen, inks, wanted, first - asks, columns));
         go(terminal, columns, inks);
         return screen;
     }
@@ -100,6 +124,8 @@ public final class TomeTerminal extends TerminalProgram {
             asked = true;
         } else if (key == GLFW.GLFW_KEY_PAGE_UP || key == GLFW.GLFW_KEY_PAGE_DOWN) {
             up += (key == GLFW.GLFW_KEY_PAGE_UP ? 1 : -1) * Math.max(1, terminal.rows() - 1);
+        } else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN) {
+            up += key == GLFW.GLFW_KEY_UP ? 1 : -1;
         } else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
             agreed = true;
         }
@@ -158,11 +184,10 @@ public final class TomeTerminal extends TerminalProgram {
             return;
         }
         if (!asked && agreed && session.link().standing().isPresent() && !FirstRunScreen.stands()) {
-            asked = true;
-            session.ask(request, List.of());
+            ask();
         }
         final boolean kept = pictures.keep();
-        if (asked && !session.busy() && kept && !session.entries().isEmpty() && !over) {
+        if (asked && !session.busy() && session.hears() && kept && session.entries().size() > from && !over) {
             over = true;
             return;
         }
@@ -174,12 +199,51 @@ public final class TomeTerminal extends TerminalProgram {
         }
     }
 
+    /* With a conversation to go on with, that is read first. */
+    private void ask() {
+        if (how.goesOn() && !opened) {
+            if (session.shelf().ready()) {
+                opened = true;
+                session.here().stream().findFirst().ifPresent(session::open);
+            }
+            return;
+        }
+        if (!session.hears()) {
+            return;
+        }
+        asked = true;
+        from = session.entries().size();
+        if (how.goal()) {
+            session.goal(request);
+        } else {
+            session.ask(request, List.of());
+        }
+    }
+
     /* Gives the terminal back once, however many times it is drawn before that is done. */
     private void leave(final ITerminal terminal, final List<CliLine> lines) {
         if (!left) {
             left = true;
             Minecraft.getInstance().execute(() -> terminal.close(lines));
         }
+    }
+
+    /* What stood before the request, as it was typed. */
+    private String typed() {
+        final StringBuilder out = new StringBuilder(Brand.GFT.command());
+        how.effort().ifPresent(effort -> out.append(' ').append(AgentOptions.EFFORT).append(' ').append(effort.id()));
+        how.mode().ifPresent(mode -> out.append(" --").append(mode.id()));
+        out.append(how.goesOn() ? " " + AgentOptions.CONTINUE : "").append(how.goal() ? " " + AgentOptions.GOAL : "");
+        return out.toString();
+    }
+
+    /* How long it has been at it and what it wrote, on a line of its own at the foot. */
+    private void foot(final TextScreen screen, final TerminalLook.Inks inks, final int row) {
+        final AgentRun run = session.run();
+        final String says = run.state() == AgentRun.State.QUEUED ? AgentTexts.say(AgentTexts.QUEUED, run.before())
+                : WorkTexts.lasted(run.progress().millis()) + "  " + AgentTexts.say(TerminalTexts.TOME_TOKENS,
+                Tokens.written(run.progress().tokens())) + "   " + AgentTexts.say(WorkTexts.ESC_STOPS);
+        screen.put(TerminalLook.MARGIN, row, says, inks.dim());
     }
 
     /* What it has done so far; what is left on the terminal behind it is only what it changed and what it said. */
@@ -189,13 +253,20 @@ public final class TomeTerminal extends TerminalProgram {
                 run("  " + session.model().shown() + ", "
                         + DutyTexts.effort(session.effort()).toLowerCase(Locale.ROOT), inks.dim()));
         scroll.blank();
+        final List<Entry> entries = session.entries();
         int picture = 0;
-        for (final Entry entry : session.entries()) {
+        for (int at = 0; at < entries.size(); at++) {
+            final Entry entry = entries.get(at);
+            if (at < from) {
+                picture += entry instanceof Entry.Drew ? 1 : 0;
+                continue;
+            }
             switch (entry) {
                 case Entry.Said ignored -> {
                     // It stands on the command's own line.
                 }
-                case Entry.Wrote wrote -> words(scroll, inks, wrote.words());
+                case Entry.Wrote wrote -> words(scroll, inks, leaving ? wrote.words()
+                        : reveal.of(wrote, session.run().busy()));
                 case Entry.Did did -> {
                     if (!leaving || !looks(did.act())) {
                         did(scroll, inks, did);
@@ -217,24 +288,63 @@ public final class TomeTerminal extends TerminalProgram {
                 }
                 case Entry.Noted noted -> scroll.words("", inks.dim(), AgentTexts.say(noted.note(), session.model()),
                         inks.dim());
+                case Entry.Round round -> scroll.gap().ends(run(round.isOver() ? AgentTexts.say(WorkTexts.HOLDING,
+                        round.holding(), round.checks()) : "", inks.good()), run(AgentTexts.say(WorkTexts.ROUND,
+                        round.number()), inks.words()));
+                case Entry.Compacted compacted -> scroll.words("", inks.dim(), compacted.isOver()
+                        ? WorkTexts.pressed(compacted) : AgentTexts.say(WorkTexts.COMPACTING), inks.dim());
+                case Entry.Helpers helpers -> helpers.all().forEach(each -> scroll.line(run(" " + (each.state()
+                        == Entry.Did.State.RUNNING ? spin() : TICK) + " ", inks.words()), run(ActWords.name(each) + ": "
+                        + ActWords.doing(each).replace('\n', ' '), inks.dim())));
                 case Entry.Planned ignored -> {
-                    // It has no plans,
-                }
-                case Entry.Helpers ignored -> {
-                    // nor helpers.
+                    // It has no plans.
                 }
             }
         }
-        final AgentRun run = session.run();
-        if (!over && run.wanted().isEmpty() && run.state() != AgentRun.State.WRITING) {
-            scroll.line(run(!agreed ? AgentTexts.say(TerminalTexts.TOME_AGREE) : run.state() == AgentRun.State.QUEUED
-                    ? AgentTexts.say(AgentTexts.QUEUED, run.before())
-                    : AgentTexts.say(TerminalTexts.TOME_THINKING), inks.dim()));
+        session.run().making().ifPresent(making -> making(scroll, inks, making));
+        session.run().goal().ifPresent(goal -> goal(scroll, inks, goal));
+        if (!agreed) {
+            scroll.gap().line(run(AgentTexts.say(TerminalTexts.TOME_AGREE), inks.dim()));
+        } else if (leaving) {
+            done(scroll, inks);
         }
     }
 
+    /* The checks of the goal it works at, and what showed each the last time somebody looked. */
+    private static void goal(final Scroll scroll, final TerminalLook.Inks inks, final Goal goal) {
+        scroll.gap().line(run(WorkTexts.stands(goal), inks.dim()));
+        goal.checks().forEach(check -> scroll.ends(run(check.figure(), check.holds() ? inks.good() : inks.going()),
+                run(" " + (check.holds() ? TICK : CROSS) + " ", check.holds() ? inks.good() : inks.going()),
+                run(check.words(), inks.words())));
+        if (!goal.why().isEmpty()) {
+            scroll.words("   ", inks.bad(), goal.why(), inks.bad());
+        }
+        scroll.blank();
+    }
+
+    /* What it came to: how long it took, what it wrote and what it changed. */
+    private void done(final Scroll scroll, final TerminalLook.Inks inks) {
+        if (session.entries().size() <= from || !(session.entries().getLast() instanceof Entry.Wrote)) {
+            return;
+        }
+        final List<Diff> changed = session.entries().stream().skip(from).filter(Entry.Did.class::isInstance)
+                .map(Entry.Did.class::cast).filter(did -> did.state() == Entry.Did.State.DONE)
+                .flatMap(did -> did.diff().stream()).toList();
+        final int added = changed.stream().mapToInt(Diff::added).sum();
+        final int removed = changed.stream().mapToInt(Diff::removed).sum();
+        final AgentRun.Progress took = session.run().progress();
+        scroll.gap().line(new Scroll.Run(" " + AgentTexts.say(TerminalTexts.DONE) + " ", inks.ground(), inks.good()),
+                run(" " + AgentTexts.say(TerminalTexts.TOME_TOOK, WorkTexts.lasted(took.millis()),
+                        Tokens.written(took.tokens())), inks.dim()),
+                run(changed.isEmpty() ? "" : ", " + (changed.size() == 1 ? AgentTexts.say(TerminalTexts.TOME_FILE)
+                        : AgentTexts.say(TerminalTexts.TOME_FILES, changed.size())), inks.dim()),
+                run(added == 0 ? "" : ", +" + added, inks.good()), run(removed == 0 ? "" : " -" + removed,
+                        inks.bad()));
+    }
+
     private static boolean looks(final Act act) {
-        return act instanceof Act.ReadFile || act instanceof Act.ListFiles || act instanceof Act.SearchFiles;
+        return act instanceof Act.ReadFile || act instanceof Act.ListFiles || act instanceof Act.SearchFiles
+                || act instanceof Act.LookUp;
     }
 
     private static void words(final Scroll scroll, final TerminalLook.Inks inks, final String words) {
@@ -253,63 +363,94 @@ public final class TomeTerminal extends TerminalProgram {
         scroll.blank();
     }
 
+    /* One thing it did or does: a mark that turns while it goes on, and how long it took at the end of the line. */
     private void did(final Scroll scroll, final TerminalLook.Inks inks, final Entry.Did did) {
-        if (did.state() == Entry.Did.State.WAITING && asks == NONE) {
+        final boolean waits = did.state() == Entry.Did.State.WAITING;
+        if (waits && asks == NONE) {
             asks = scroll.lines().size();
         }
-        final String what = shown(Telling.brief(did.act(), folder));
-        switch (did.act()) {
-            case Act.ReadFile ignored -> look(scroll, inks, did, TerminalTexts.TOME_READ, what);
-            case Act.ListFiles ignored -> look(scroll, inks, did, TerminalTexts.TOME_LISTED, what);
-            case Act.SearchFiles ignored -> look(scroll, inks, did, TerminalTexts.TOME_SEARCHED, what);
-            case Act.MakePicture ignored -> {
-                // What it made is said once it is kept.
-            }
-            case Act.RunCommand command -> {
-                scroll.gap().words(" > ", inks.accent(), command.command(), inks.words(), inks.row());
-                if (did.state() != Entry.Did.State.WAITING) {
-                    did.last(MOST_PRINTED).forEach(each -> scroll.words("   ", inks.dim(), each, inks.accent()));
-                }
-            }
-            default -> changed(scroll, inks, did, what);
+        if (did.act() instanceof Act.MakePicture) {
+            // What it made is said once it is kept.
+            return;
         }
-    }
-
-    /* Something it looked at: a tick, and at the end of the line how much it found. */
-    private static void look(final Scroll scroll, final TerminalLook.Inks inks, final Entry.Did did,
-                             final TextKey says, final String what) {
+        if (waits && did.diff().isPresent()) {
+            asked(scroll, inks, did.diff().get(), shown(Telling.brief(did.act(), folder)));
+            return;
+        }
         final boolean done = did.state() == Entry.Did.State.DONE;
-        final String whole = AgentTexts.say(says, what);
-        final boolean told = whole.endsWith(what);
-        scroll.ends(run(done ? ActWords.found(did) : did.state() == Entry.Did.State.DENIED
-                        ? AgentTexts.say(AgentTexts.DENIED) : did.state() == Entry.Did.State.FAILED
-                        ? AgentTexts.say(AgentTexts.NOT_DONE) : "", done ? inks.dim() : inks.bad()),
-                run(done ? " \u221A " : " \u25A0 ", done ? inks.good() : inks.going()),
+        final boolean bad = did.state() == Entry.Did.State.FAILED || did.state() == Entry.Did.State.DENIED;
+        final List<String> printed = did.act() instanceof Act.RunCommand && !waits ? did.last(MOST_PRINTED)
+                : bad ? did.last(1) : List.of();
+        final String one = done && printed.size() == 1 && printed.getFirst().length() < scroll.columns() / 2
+                ? printed.getFirst().strip() : "";
+        final Scroll.Run ends = !one.isEmpty() ? run(one, inks.good()) : bad ? run(AgentTexts.say(did.state()
+                == Entry.Did.State.DENIED ? AgentTexts.DENIED : AgentTexts.NOT_DONE), inks.bad())
+                : run(did.took().stream().mapToObj(WorkTexts::precisely).findFirst().orElse(""), inks.dim());
+        final String what = shown(Telling.brief(did.act(), folder));
+        final String whole = says(did.act(), done || bad, what);
+        final boolean told = !what.isEmpty() && whole.endsWith(what);
+        scroll.ends(ends, run(" " + (done ? TICK : bad ? CROSS : waits ? " " : spin()) + " ", done ? inks.good() : bad
+                        ? inks.bad() : inks.words()),
                 run(told ? whole.substring(0, whole.length() - what.length()) : whole, inks.dim()),
                 run(told ? what : "", inks.words()));
+        if (one.isEmpty()) {
+            printed.forEach(each -> scroll.words("   ", inks.dim(), each, bad ? inks.bad() : inks.accent()));
+        }
+        did.diff().ifPresent(diff -> {
+            final Scroll in = new Scroll(scroll.columns() - INDENT);
+            Changes.write(in, diff, inks, MOST_LINES);
+            scroll.under(in, INDENT);
+        });
     }
 
-    /* A file it changes: the lines in a frame, and, once it is settled, what came of it. */
-    private static void changed(final Scroll scroll, final TerminalLook.Inks inks, final Entry.Did did,
-                                final String what) {
-        final Optional<Diff> diff = did.diff();
-        if (diff.isPresent()) {
-            final Scroll in = new Scroll(scroll.columns() - Scroll.FRAME);
-            in.words("", inks.dim(), what, inks.words());
-            Changes.write(in, diff.get(), inks);
-            scroll.gap().framed(in, column -> inks.edge(), run(what, inks.words()), run(Changes.told(diff.get()),
-                    inks.good()));
-        } else {
-            scroll.gap().words(" ", inks.words(), what, inks.words());
+    /* What it does, or did, in the words of a log. */
+    private static String says(final Act act, final boolean over, final String what) {
+        final TextKey key = switch (act) {
+            case Act.ReadFile ignored -> over ? TerminalTexts.TOME_READ : TerminalTexts.TOME_READING;
+            case Act.ListFiles ignored -> over ? TerminalTexts.TOME_LISTED : TerminalTexts.TOME_LISTING;
+            case Act.SearchFiles ignored -> over ? TerminalTexts.TOME_SEARCHED : TerminalTexts.TOME_SEARCHING;
+            case Act.LookUp ignored -> over ? TerminalTexts.TOME_LOOKED_UP : TerminalTexts.TOME_LOOKING_UP;
+            case Act.WriteFile ignored -> over ? TerminalTexts.TOME_WROTE : TerminalTexts.TOME_WRITING;
+            case Act.EditFile ignored -> over ? TerminalTexts.TOME_CHANGED : TerminalTexts.TOME_CHANGING;
+            case Act.DeleteFile ignored -> over ? TerminalTexts.TOME_DELETED : TerminalTexts.TOME_DELETING;
+            case Act.RunCommand ignored -> over ? TerminalTexts.TOME_RAN : TerminalTexts.TOME_RUNNING;
+            default -> null;
+        };
+        return key == null ? ActWords.did(act, "") : AgentTexts.say(key, what);
+    }
+
+    /* A change it asks about: every line of it, in a frame. */
+    private static void asked(final Scroll scroll, final TerminalLook.Inks inks, final Diff diff, final String what) {
+        final Scroll in = new Scroll(scroll.columns() - Scroll.FRAME);
+        Changes.write(in, diff, inks);
+        scroll.gap().framed(in, column -> inks.edge(), run(what, inks.words()), run(Changes.told(diff), inks.good()));
+    }
+
+    /* What it is writing now, as it writes it. */
+    private void making(final Scroll scroll, final TerminalLook.Inks inks, final Making making) {
+        final String about = shown(Plain.visible(making.about()).replace('\n', ' '));
+        final boolean file = making.tool().equals("write_file") || making.tool().equals("edit_file");
+        if (about.isEmpty() || !file && !making.tool().equals("run_command")) {
+            return;
         }
-        if (did.state() == Entry.Did.State.DONE) {
-            scroll.gap().line(new Scroll.Run(" \u221A " + AgentTexts.say(TerminalTexts.TOME_APPLIED) + " ",
-                            inks.ground(), inks.good()), run("  " + AgentTexts.say(TerminalTexts.TOME_FILE),
-                            inks.words()), run(diff.map(each -> "  +" + each.added()).orElse(""), inks.good()),
-                    run(diff.map(each -> "  -" + each.removed()).orElse(""), inks.bad())).blank();
-        } else if (did.state() != Entry.Did.State.WAITING && did.state() != Entry.Did.State.RUNNING) {
-            scroll.gap().line(run(AgentTexts.say(TerminalTexts.TOME_NOT_APPLIED), inks.bad())).blank();
+        scroll.line(run(" " + spin() + " ", inks.words()), run(AgentTexts.say(!file ? TerminalTexts.TOME_TYPING
+                : making.tool().equals("write_file") ? TerminalTexts.TOME_WRITING : TerminalTexts.TOME_CHANGING, ""),
+                inks.dim()), run(about, inks.words()));
+        final List<String> last = making.last(MOST_LINES);
+        final Scroll in = new Scroll(scroll.columns() - INDENT);
+        for (int i = 0; i < last.size(); i++) {
+            final String line = Plain.visible(last.get(i));
+            final int room = in.columns() - 5;
+            final List<Scroll.Run> runs = new ArrayList<>(List.of(new Scroll.Run(String.format(Locale.ROOT, "%3d ",
+                    making.lines() - last.size() + i + 1), inks.number(), inks.addedGutter())));
+            runs.addAll(Painted.of(line.substring(0, Math.min(room, line.length())), inks.added(), inks));
+            in.band(inks.addedOn(), runs.toArray(Scroll.Run[]::new));
         }
+        scroll.under(in, INDENT);
+    }
+
+    private static String spin() {
+        return SPIN.charAt((int) (Util.getMillis() / SPIN_BEAT % SPIN.length())) + "";
     }
 
     /* The question the player answers with a letter, the letters drawn as keys, under what it is about. */
@@ -333,6 +474,10 @@ public final class TomeTerminal extends TerminalProgram {
                 } else if (wanted.act() instanceof Act.AskAgent ask) {
                     scroll.words(" ", inks.dim(), ask.words(), inks.script());
                 }
+            }
+            if (wanted.act() instanceof Act.RunCommand command) {
+                // The line stands over this already; what is typed after it, nowhere else.
+                command.input().forEach(each -> scroll.words(" < ", inks.dim(), each, inks.script()));
             }
             ActWords.besides(wanted, session).forEach(each -> scroll.words(" ", inks.dim(), each, inks.accent()));
             scroll.words(" ", inks.words(), words, inks.words());

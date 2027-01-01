@@ -7,7 +7,14 @@ icon: minecraft:ender_pearl
 
 O agente da ClosedAI para o terminal faz uma coisa só e vai embora: `tome "diga quanto tempo um pedido vai demorar"`. Coloque o que você quer entre aspas. Ele mostra o que mudaria, e você digita y para sim, n para não, ou a para ele não perguntar mais sobre mudanças. Aí ele faz, e deixa no terminal o que fez, como qualquer outro comando. Para instalar, o nome é tome ([](jsagents:chatting)).
 
-Ele responde com o último modelo que você escolheu na janela do GFT. Se colocar `--effort high` antes do pedido, ele se esforça mais ([](jsagents:trying_harder)), e isso vale para os outros dois também.
+Ele responde com o último modelo que você escolheu na janela do GFT. O que vem antes do pedido diz como ele deve trabalhar:
+
+- `--auto` deixa ele seguir sozinho, e `--edits` deixa ele mudar arquivos sem perguntar ([](jsagents:ways_of_working));
+- `--goal` trata o pedido como uma meta ([](jsagents:goals));
+- `-c` continua a última conversa da pasta;
+- `--effort high` faz ele se esforçar mais ([](jsagents:trying_harder)).
+
+Ele escreve uma linha para cada coisa que faz, com quanto tempo levou, e uma no fim com o total.
 
 Ele também faz imagens, e já guarda elas em Imagens na hora, porque um terminal não mostra nenhuma.
 

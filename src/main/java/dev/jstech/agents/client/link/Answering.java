@@ -10,6 +10,7 @@ package dev.jstech.agents.client.link;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.net.RelayOver;
 import dev.jstech.agents.net.RelayPart;
+import dev.jstech.agents.net.RelayWords;
 import dev.jstech.agents.net.TakeTurn;
 import dev.jstech.agents.net.TurnStands;
 import dev.jstech.agents.provider.Answer;
@@ -20,6 +21,7 @@ import dev.jstech.agents.run.IBrain;
 import dev.jstech.agents.talk.Message;
 import dev.jstech.agents.talk.Question;
 import dev.jstech.agents.talk.TalkJson;
+import dev.jstech.agents.talk.Tokens;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
@@ -39,7 +41,9 @@ final class Answering {
     @Nullable
     private final Provider provider;
     private final UUID about;
+    private final IBrain.Talk talk;
     private final Question question;
+    private final long asked;
     private final IBrain.IHearing to;
     private UUID turn = UUID.randomUUID();
     @Nullable
@@ -49,6 +53,8 @@ final class Answering {
     private int tries;
     private boolean begun;
     private boolean over;
+    /* How many letters came of the answer so far: the conversation is as much longer. */
+    private long letters;
 
     private static final int NONE = -1;
     /* A turn asked for while the computer's screen was closed is asked of nobody: it is asked again, a few times. */
@@ -57,19 +63,21 @@ final class Answering {
 
     /** @param provider the player's own provider, or null when the server's is to be asked */
     Answering(final ComputerLink link, final AgentModel model, @Nullable final Provider provider, final UUID about,
-              final Question question, final IBrain.IHearing to) {
+              final IBrain.Talk talk, final Question question, final IBrain.IHearing to) {
         this.link = link;
         this.model = model;
         this.provider = provider;
         this.about = about;
+        this.talk = talk;
         this.question = question;
+        this.asked = Tokens.of(question);
         this.to = to;
     }
 
     void begin() {
         askedAt = Links.now();
         Links.began(turn, this);
-        if (!Links.send(new TakeTurn(link.at(), turn, model.id()))) {
+        if (!Links.send(new TakeTurn(link.at(), turn, model.id(), talk.id(), talk.title(), tokens()))) {
             fail(Failure.of(Failure.Kind.LOST));
         }
     }
@@ -108,9 +116,22 @@ final class Answering {
         }
     }
 
-    void relayed(final String words) {
-        if (!over && byServer()) {
-            to.words(words);
+    /** About how long the conversation is by now, all that the model reads of it and what it wrote since. */
+    long tokens() {
+        return asked + letters / Tokens.LETTERS;
+    }
+
+    void relayed(final RelayWords some) {
+        if (over || !byServer()) {
+            return;
+        }
+        letters += some.words().length();
+        if (some.tool().isEmpty()) {
+            to.words(some.words());
+        } else if (some.words().isEmpty()) {
+            to.asking(some.tool());
+        } else {
+            to.giving(some.words());
         }
     }
 
@@ -202,7 +223,23 @@ final class Answering {
 
         @Override
         public void words(final String more) {
-            hop(() -> to.words(more));
+            hop(() -> {
+                letters += more.length();
+                to.words(more);
+            });
+        }
+
+        @Override
+        public void asking(final String tool) {
+            hop(() -> to.asking(tool));
+        }
+
+        @Override
+        public void giving(final String more) {
+            hop(() -> {
+                letters += more.length();
+                to.giving(more);
+            });
         }
 
         @Override

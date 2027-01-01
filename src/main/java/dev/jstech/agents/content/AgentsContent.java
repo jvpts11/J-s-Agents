@@ -39,7 +39,7 @@ import net.minecraft.world.item.ItemStack;
 public final class AgentsContent {
 
     public static final ModContent CONTENT = new ModContent(JsAgents.MODID);
-    private static final ContentTab TAB = CONTENT.tab("agents", "J's Agents", "jsagents:handbook");
+    private static final ContentTab TAB = CONTENT.tab("agents", "J's Agents", "jsagents:item/handbook");
     /** The book of all of it, {@code Human in the Loop, Mostly to Press Enter}. */
     public static final ItemEntry<ManualItem> HANDBOOK = CONTENT.item("handbook",
                     properties -> ManualItem.of(properties, JsAgents.MODID + ":handbook"))

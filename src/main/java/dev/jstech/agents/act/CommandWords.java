@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * The words of a line typed at a prompt that say what it runs, which is what leave is given by: the first word of each
@@ -43,6 +44,9 @@ public final class CommandWords {
     /* What prints what another machine sent, which anybody may have written. */
     private static final Set<String> REACHES_OUT = Set.of("curl", "wget", "fetch", "lynx", "ssh", "scp", "sftp", "ftp",
             "telnet", "nc", "invoke-webrequest", "invoke-restmethod", "iwr", "irm");
+    /* What builds and never runs, and the words after {@code sigma} that do. */
+    private static final Set<String> COMPILERS = Set.of("sgsc", "sgas");
+    private static final Set<String> BUILDING = Set.of("build", "check", "new", "clean");
     /* What runs the rest of the line as somebody else. */
     private static final Set<String> AS_ANOTHER = Set.of("sudo", "doas");
     private static final Set<String> TAKES_A_NAME = Set.of("-u", "-g", "-U", "-C");
@@ -99,12 +103,65 @@ public final class CommandWords {
     /** Whether a line only shows something, and changes nothing. */
     public static boolean onlyLooks(final String line) {
         final Set<String> words = of(line);
-        return !words.isEmpty() && words.stream().allMatch(word -> LOOKS.contains(bare(word)));
+        return !words.isEmpty() && words.stream().allMatch(word -> LOOKS.contains(bare(word)))
+                // One that finds files may be told to do away with them.
+                && !line.contains("-delete") && !line.contains("-exec");
     }
 
-    /** Whether a line prints what another machine sent. */
-    public static boolean reachesOut(final String line) {
-        return of(line).stream().anyMatch(word -> REACHES_OUT.contains(bare(word)));
+    /**
+     * Whether a line prints what somebody else's machine sent: one that is none of {@code ours}, told by its name. A
+     * line that names no machine is taken for one that does.
+     */
+    public static boolean reachesOut(final String line, final Predicate<String> ours) {
+        for (final Part part : split(line, new LinkedHashSet<>())) {
+            final Part run = AS_ANOTHER.contains(command(part)) ? read(part.rest()) : part;
+            if (run.words().isEmpty() || !REACHES_OUT.contains(command(run))) {
+                continue;
+            }
+            final List<String> hosts = run.words().stream().skip(1).filter(each -> !each.startsWith("-"))
+                    .map(CommandWords::host).filter(each -> !each.isEmpty()).toList();
+            if (hosts.isEmpty() || !hosts.stream().allMatch(ours)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether that word builds or runs programs, which an agent may have written itself. */
+    public static boolean makes(final String word) {
+        return MAKERS.contains(bare(word)) && !word.contains(" ");
+    }
+
+    /** Whether all a line does is build something, or look: nothing it built is run. */
+    public static boolean builds(final String line) {
+        final Set<String> hidden = new LinkedHashSet<>();
+        final List<Part> parts = split(line, hidden);
+        return !line.contains("$(") && hidden.isEmpty() && !parts.isEmpty() && parts.stream().allMatch(part ->
+                COMPILERS.contains(command(part)) || LOOKS.contains(command(part)) || command(part).equals("sigma")
+                        && part.words().size() > 1 && BUILDING.contains(part.words().get(1).toLowerCase(Locale.ROOT)));
+    }
+
+    /** What a line names that may be a file or a folder: every word of it after a command that is no option. */
+    public static List<String> named(final String line) {
+        return split(line, new LinkedHashSet<>()).stream().flatMap(part -> part.words().stream().skip(1))
+                .filter(each -> !each.startsWith("-") && !each.contains("://")).toList();
+    }
+
+    /* The machine a word names: of an address, of user@machine:path, or the word itself. */
+    private static String host(final String word) {
+        String out = word.toLowerCase(Locale.ROOT);
+        final int scheme = out.indexOf("://");
+        out = scheme < 0 ? out : out.substring(scheme + 3);
+        out = out.substring(out.indexOf('@') + 1);
+        if (out.startsWith("[")) {
+            final int end = out.indexOf(']');
+            return end < 0 ? out : out.substring(1, end);
+        }
+        for (final char c : new char[] {'/', '?', '#', ':'}) {
+            final int at = out.indexOf(c);
+            out = at < 0 ? out : out.substring(0, at);
+        }
+        return out;
     }
 
     /** The command that word is about, without who runs it: {@code rm} of {@code sudo rm}, {@code iql} of a verb. */

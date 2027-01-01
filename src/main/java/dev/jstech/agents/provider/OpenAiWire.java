@@ -393,6 +393,7 @@ final class OpenAiWire implements IWire {
                         : text(function, "arguments");
                 call.input.append(some);
                 given += some.length();
+                to.giving(some);
             }
         }
 

@@ -25,6 +25,12 @@ final class Menu {
         this.then = then;
     }
 
+    /** The same menu, opened at the one that is in use now; at the first where none of them is. */
+    Menu from(final int current) {
+        at = Math.clamp(current, 0, options.size() - 1);
+        return this;
+    }
+
     Object about() {
         return about;
     }

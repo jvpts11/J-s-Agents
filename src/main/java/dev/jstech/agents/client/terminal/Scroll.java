@@ -26,6 +26,9 @@ final class Scroll {
 
     /** The columns a frame takes of a line: its two sides and a blank within each. */
     static final int FRAME = 4;
+    /* How far what ends a line stands from what begins it, and what says that words were left out. */
+    private static final int APART = 2;
+    private static final String MORE = "..";
     private static final char ACROSS = '\u2500';
     private static final String DOWN = "\u2502";
 
@@ -101,7 +104,8 @@ final class Scroll {
 
     /** One line with something at its end, against the right side. */
     Scroll ends(final Run last, final Run... runs) {
-        final Line line = cut(Arrays.asList(runs), Math.max(0, columns - last.text().length() - 1));
+        final Line line = shortened(Arrays.asList(runs), Math.max(0, columns - last.text().length()
+                - (last.text().isEmpty() ? 0 : APART)));
         final List<Run> out = new ArrayList<>(line.runs());
         out.add(new Run(" ".repeat(Math.max(0, columns - line.length() - last.text().length())), last.ink()));
         out.add(last);
@@ -193,6 +197,21 @@ final class Scroll {
                 x += run.text().length();
             }
         }
+    }
+
+    /* Those runs as far as there is room, the last of them ending with a whole word and saying that there was more. */
+    private static Line shortened(final List<Run> runs, final int most) {
+        if (runs.stream().mapToInt(run -> run.text().length()).sum() <= most) {
+            return new Line(runs.stream().filter(run -> !run.text().isEmpty()).toList());
+        }
+        final List<Run> out = new ArrayList<>(cut(runs, Math.max(0, most - MORE.length())).runs());
+        if (!out.isEmpty()) {
+            final Run last = out.removeLast();
+            final int space = last.text().lastIndexOf(' ');
+            out.add(new Run((space > last.text().length() / 2 ? last.text().substring(0, space) : last.text()) + MORE,
+                    last.ink(), last.ground()));
+        }
+        return new Line(out);
     }
 
     private static Line cut(final List<Run> runs, final int most) {

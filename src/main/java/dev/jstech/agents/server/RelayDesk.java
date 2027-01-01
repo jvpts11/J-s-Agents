@@ -25,8 +25,10 @@ import dev.jstech.agents.talk.Tokens;
 import dev.jstech.agents.talk.Window;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,13 +62,24 @@ public final class RelayDesk {
         private final UUID player;
         private final ByteArrayOutputStream parts = new ByteArrayOutputStream();
         /* Written on the thread the answer is read on, taken out on the server's. */
-        private final StringBuffer words = new StringBuffer();
+        private final Deque<Chunk> words = new ArrayDeque<>();
         private boolean whole;
         @Nullable
         private ProviderClient.Call call;
 
         Relay(final UUID player) {
             this.player = player;
+        }
+    }
+
+    /** Some of an answer as it comes: the agent's own words, or what a tool is given, by the tool's name. */
+    private static final class Chunk {
+
+        private final String tool;
+        private final StringBuilder words = new StringBuilder();
+
+        Chunk(final String tool) {
+            this.tool = tool;
         }
     }
 
@@ -135,12 +148,11 @@ public final class RelayDesk {
             refuse(player, turn, Failure.Kind.OUT_OF_QUESTIONS);
             return;
         }
-        final long window = desk.turns().window(turn).orElse(0L);
         final Effort most = desk.book().mostEffort();
         Thread.ofVirtual().name("jsagents-relay").start(() -> {
             final Question question;
             try {
-                question = rebuilt(TalkJson.question(new String(sent, StandardCharsets.UTF_8)), model, most, window);
+                question = rebuilt(TalkJson.question(new String(sent, StandardCharsets.UTF_8)), model, most);
             } catch (final IllegalArgumentException garbled) {
                 desk.later(() -> refused(turn, relay, Failure.Kind.REFUSED));
                 return;
@@ -154,11 +166,11 @@ public final class RelayDesk {
     }
 
     /* What is asked of the provider, from what a player's game says it wants to ask. */
-    private static Question rebuilt(final Question sent, final AgentModel model, final Effort most, final long window) {
+    private static Question rebuilt(final Question sent, final AgentModel model, final Effort most) {
         final Budget budget = Budget.of(model, sent.effort().atMost(most));
         final String told = sent.system().substring(0, Math.min(sent.system().length(), MOST_TOLD));
         return Window.fit(new Question(told, sent.messages(), Tools.known(sent.tools()),
-                Math.min(sent.mostAnswer(), budget.answer()), budget.effort()), window).question();
+                Math.min(sent.mostAnswer(), budget.answer()), budget.effort())).question();
     }
 
     /** Hears the provider on a thread of its own, and says what it heard on the server's. */
@@ -167,6 +179,7 @@ public final class RelayDesk {
         private final UUID turn;
         private final Relay relay;
         private final long guess;
+        private String tool = "";
 
         Hearing(final UUID turn, final Relay relay, final long guess) {
             this.turn = turn;
@@ -176,7 +189,20 @@ public final class RelayDesk {
 
         @Override
         public void words(final String more) {
-            relay.words.append(more);
+            poured("", more);
+        }
+
+        @Override
+        public void asking(final String tool) {
+            synchronized (relay.words) {
+                relay.words.add(new Chunk(tool));
+            }
+            this.tool = tool;
+        }
+
+        @Override
+        public void giving(final String more) {
+            poured(tool, more);
         }
 
         @Override
@@ -192,6 +218,21 @@ public final class RelayDesk {
         public void failed(final Failure failure) {
             // The provider's words may say whose account it is, so the player is told only what kind of failure.
             desk.later(() -> refused(turn, relay, failure.kind()));
+        }
+
+        /* Joined to what came before it, as much as goes over at once; what a tool begins with says it begins. */
+        private void poured(final String to, final String more) {
+            synchronized (relay.words) {
+                for (int from = 0; from < more.length(); from += RelayWords.MOST) {
+                    final String some = more.substring(from, Math.min(more.length(), from + RelayWords.MOST));
+                    final Chunk last = relay.words.peekLast();
+                    if (last == null || last.words.isEmpty() || !last.tool.equals(to)
+                            || last.words.length() + some.length() > RelayWords.MOST) {
+                        relay.words.add(new Chunk(to));
+                    }
+                    relay.words.getLast().words.append(some);
+                }
+            }
         }
     }
 
@@ -212,13 +253,14 @@ public final class RelayDesk {
     /* Sends the words that came since the last tick, all of one tick's together. */
     private void pour(final UUID turn, final Relay relay) {
         final ServerPlayer player = desk.server().getPlayerList().getPlayer(relay.player);
-        while (player != null && !relay.words.isEmpty()) {
-            final String some;
-            synchronized (relay.words) {
-                some = relay.words.substring(0, Math.min(relay.words.length(), RelayWords.MOST));
-                relay.words.delete(0, some.length());
-            }
-            PacketDistributor.sendToPlayer(player, new RelayWords(turn, some));
+        final List<Chunk> some;
+        synchronized (relay.words) {
+            some = List.copyOf(relay.words);
+            relay.words.clear();
+        }
+        if (player != null) {
+            some.forEach(each -> PacketDistributor.sendToPlayer(player,
+                    new RelayWords(turn, each.tool, each.words.toString())));
         }
     }
 

@@ -25,6 +25,7 @@ final class TerminalLook {
     private static final String FULL = "\u2588";
     private static final String EMPTY = "\u2591";
     private static final int STOPS = 4;
+    private static final double NEARLY_FULL = 0.85;
 
     /**
      * @param ground        what everything stands on
@@ -80,7 +81,30 @@ final class TerminalLook {
     private static final Map<Brand, Palette<Inks>> ALL = Map.of(Brand.BRENT, BRENT, Brand.GFT, TOME, Brand.ORION,
             ORION);
 
+    /**
+     * What tells one way of working from the next: the colour of its name, and of the rules the player writes between.
+     *
+     * @param edits     while it changes files without asking
+     * @param editsRule its rules
+     * @param auto      while it goes on by itself
+     * @param autoRule  its rules
+     * @param goal      while it works at a goal, and whatever its memory is told of in
+     * @param goalRule  its rules, and the frames of both
+     * @param pressing  how far the pressing of a conversation is
+     * @param pressed   the rest of that line
+     */
+    record Modes(int edits, int editsRule, int auto, int autoRule, int goal, int goalRule, int pressing,
+                 int pressed) {
+    }
+
+    private static final Palette<Modes> MODES = Palettes.declare(JsAgents.MODID, "terminal/modes",
+            new Modes(0xFF8AE28A, 0xFF3F6A48, 0xFFFFB84A, 0xFF8A5A24, 0xFFC79AFF, 0xFF6A4F86, 0xFFA884E8, 0xFF3A3350));
+
     private TerminalLook() {
+    }
+
+    static Modes modes() {
+        return MODES.get();
     }
 
     static Inks of(final Brand brand) {
@@ -95,13 +119,21 @@ final class TerminalLook {
         return FastColor.ARGB32.lerp((float) (at - from), stops[from], stops[from + 1]);
     }
 
+    /** The same fade going round and round, its end run into its beginning. */
+    static int round(final Inks inks, final double along) {
+        final double at = (along - Math.floor(along)) * STOPS;
+        final int[] stops = {inks.glow1(), inks.glow2(), inks.glow3(), inks.glow4(), inks.glow1()};
+        final int from = Math.min((int) at, STOPS - 1);
+        return FastColor.ARGB32.lerp((float) (at - from), stops[from], stops[from + 1]);
+    }
+
     /** A meter that many characters long, so much of it full. */
     static void meter(final TextScreen screen, final int x, final int y, final int wide, final double full,
                       final Inks inks, final boolean glowing) {
         final int lit = full <= 0.0 ? 0 : Math.clamp(Math.round(full * wide), 1, wide);
         for (int i = 0; i < wide; i++) {
             screen.put(x + i, y, i < lit ? FULL : EMPTY, i >= lit ? inks.off() : glowing
-                    ? glow(inks, i / (double) (wide - 1)) : inks.accent());
+                    ? glow(inks, i / (double) (wide - 1)) : full >= NEARLY_FULL ? inks.bad() : inks.accent());
         }
     }
 }

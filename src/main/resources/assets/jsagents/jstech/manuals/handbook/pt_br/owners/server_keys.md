@@ -37,6 +37,8 @@ Uma pergunta que passa de 60 passos conta como mais uma a cada 60 que ela contin
 ## Esforço, e agentes trabalhando
 
 - `most_effort`: o máximo que um agente se esforça com as suas chaves, não importa o que o jogador escolheu. Vem em alto.
+- `most_steps`: quantas vezes uma pergunta pode chamar o seu provedor antes de ter que acabar. Vem em 0, que é quantas o trabalho precisar.
+- `auto_mode`: se os jogadores podem deixar um agente seguir sozinho neste servidor, não importa de quem sejam as chaves ([](jsagents:ways_of_working)). Vem em true. Com false, uma meta ainda funciona, só que perguntando no caminho.
 - `wakes_an_hour`: quantas vezes por hora cada agente deixado trabalhando pode acordar, seja de quem forem as chaves que respondem por ele. Vem em 30, e com 0 ninguém consegue deixar nenhum. Eles usam as suas chaves enquanto o jogador está fora, se o jogador aceitou isso.
 - `/jsagents duties` lista os agentes trabalhando. Com `pause` ou `retire` e um nome, um endereço ou um jogador, ele pausa ou tira esses agentes.
 

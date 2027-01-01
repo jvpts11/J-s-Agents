@@ -11,6 +11,7 @@ import dev.jstech.agents.model.Brand;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -18,9 +19,9 @@ import java.util.function.Predicate;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * What the player let an agent do without asking again, for as long as one conversation is open. It begins with
- * nothing but reading the folder the agent was opened in; every change and every command is asked about until the
- * player says otherwise, and nothing said here is ever kept.
+ * What the player let an agent do without asking again, for as long as one conversation is open: by the {@link Mode}
+ * it works in, and by each leave given on the way. It begins with nothing but reading the folder the agent was opened
+ * in; every change and every command is asked about until the player says otherwise, and nothing said here is ever kept.
  */
 public final class Permissions {
 
@@ -30,6 +31,9 @@ public final class Permissions {
     private final Set<String> readable = new HashSet<>();
     private final Set<String> writable = new HashSet<>();
     private final Set<String> writesTo = new HashSet<>();
+    /* The folder the agent works in, or empty for none. */
+    private final String work;
+    private Mode mode = Mode.ASK;
     private boolean edits;
     private boolean letters;
     private boolean screen;
@@ -54,14 +58,31 @@ public final class Permissions {
 
     /** @param folder the folder the agent works in, whose files it reads without asking; empty for none */
     public Permissions(final String folder) {
-        if (!folder.isBlank()) {
-            readable.add(tidy(folder));
+        work = folder.isBlank() ? "" : tidy(folder);
+        if (!work.isEmpty()) {
+            readable.add(work);
         }
     }
 
-    /** Whether the player has to be asked before that, its path whole. */
+    /**
+     * Whether the player has to be asked before that, its path whole. One set to go on by itself asks about nothing,
+     * whatever it has read: its player chose that, and may be away.
+     */
     public boolean asks(final Act act) {
-        return since != null && telling(act) ? since.wants(act) : wants(act);
+        if (mode == Mode.AUTO) {
+            return false;
+        }
+        return since != null && telling(act) && !atHome(act) ? since.wants(act) : wants(act);
+    }
+
+    /** How much it does before it asks. */
+    public Mode mode() {
+        return mode;
+    }
+
+    /** Sets how much it does before it asks; the leaves given on the way stand whatever it is. */
+    public void mode(final Mode fresh) {
+        mode = fresh;
     }
 
     private boolean wants(final Act act) {
@@ -74,17 +95,24 @@ public final class Permissions {
             case Act.MakeFolder make -> !writes(make.path());
             // A file deleted is not one changed: letting an agent edit does not let it do that.
             case Act.DeleteFile ignored -> true;
-            case Act.RunCommand run -> !types(CommandWords.of(run.command()));
+            // While it plans nothing but a look is let run at all, so one in its own folder needs no asking.
+            case Act.RunCommand run -> !(mode == Mode.PLAN && CommandWords.onlyLooks(run.command())
+                    && run.input().isEmpty() && inside(run)) && !types(words(run));
             case Act.SeeScreen ignored -> !screen;
+            // What the windows there are called tells no more than the panel they stand on does.
+            case Act.SeeWindow window -> !screen && !window.title().isEmpty();
+            // The command was let run already; to look at it, wait for it or stop it adds nothing to that.
+            case Act.CheckRun ignored -> false;
             case Act.MakePicture picture -> picture.paid() && !pictures;
             case Act.PresentPlan ignored -> true;
-            case Act.Delegate ignored -> false;
-            case Act.ListAgents ignored -> false;
             // The agents of this computer are the player's as much as this one is; a deployed one is somebody else.
             case Act.AskAgent ask -> !letters && !(colleague(ask.to()) && near.test(ask.to()))
                     && !writesTo.contains(ask.to().toLowerCase(Locale.ROOT));
             case Act.Deploy ignored -> true;
             case Act.Retire ignored -> true;
+            case Act.LookUp ignored -> false;
+            case Act.Delegate ignored -> false;
+            case Act.ListAgents ignored -> false;
             case Act.Report ignored -> false;
             case Act.Unreadable ignored -> false;
         };
@@ -93,7 +121,7 @@ public final class Permissions {
     /** Whether the player may say not to be asked about such a thing again. */
     public static boolean canBeForGood(final Act act) {
         if (act instanceof Act.RunCommand run) {
-            return CommandWords.of(run.command()).stream().allMatch(CommandWords::lasting);
+            return words(run).stream().allMatch(each -> CommandWords.lasting(each) || CommandWords.makes(each));
         }
         final String changed = act instanceof Act.WriteFile write ? write.path() : act instanceof Act.EditFile edit
                 ? edit.path() : act instanceof Act.MakeFolder make ? make.path() : "";
@@ -113,9 +141,10 @@ public final class Permissions {
             case Act.WriteFile ignored -> edits = true;
             case Act.EditFile ignored -> edits = true;
             case Act.MakeFolder ignored -> edits = true;
-            case Act.RunCommand run -> CommandWords.of(run.command()).stream().filter(CommandWords::lasting)
-                    .forEach(commands::add);
+            case Act.RunCommand run -> words(run).stream().filter(each ->
+                    CommandWords.lasting(each) || CommandWords.makes(each)).forEach(commands::add);
             case Act.SeeScreen ignored -> screen = true;
+            case Act.SeeWindow ignored -> screen = true;
             case Act.MakePicture ignored -> pictures = true;
             case Act.AskAgent ask -> writesTo.add(ask.to().toLowerCase(Locale.ROOT));
             default -> {
@@ -206,7 +235,45 @@ public final class Permissions {
     /* Whether that changes something or tells somebody something, rather than showing it to the agent alone. */
     private static boolean telling(final Act act) {
         return act instanceof Act.AskAgent || act.changes()
-                && !(act instanceof Act.RunCommand run && CommandWords.of(run.command()).equals(LOOKING));
+                && !(act instanceof Act.RunCommand run && words(run).equals(LOOKING));
+    }
+
+    /*
+     * What leave a line needs. What is typed after it to the program it starts may be anything at all, the commands
+     * of another shell among it, so a line with some of that is asked about each time.
+     */
+    private static Set<String> words(final Act.RunCommand run) {
+        final Set<String> out = new LinkedHashSet<>(CommandWords.of(run.command()));
+        if (!run.input().isEmpty()) {
+            out.add(CommandWords.HIDDEN);
+        }
+        return out;
+    }
+
+    /*
+     * Whether it changes nothing but what is in the folder the agent works in, building it among that, for a player
+     * who lets it change files there without being asked: whatever a stranger wrote, it tells nobody anything and
+     * touches nothing of the player's elsewhere. Running what was built is no such thing, since a program may do
+     * anything; and neither is it for an agent at work alone, whose own notes come back to it as its memory.
+     */
+    private boolean atHome(final Act act) {
+        if (work.isEmpty() || mode != Mode.EDITS && !edits) {
+            return false;
+        }
+        return switch (act) {
+            case Act.WriteFile write -> Paths.within(work, tidy(write.path()));
+            case Act.EditFile edit -> Paths.within(work, tidy(edit.path()));
+            case Act.MakeFolder make -> Paths.within(work, tidy(make.path()));
+            case Act.DeleteFile delete -> Paths.within(work, tidy(delete.path()));
+            case Act.RunCommand run -> run.input().isEmpty() && CommandWords.builds(run.command()) && inside(run);
+            default -> false;
+        };
+    }
+
+    /* Whether everything a command names is in the folder the agent works in. */
+    private boolean inside(final Act.RunCommand run) {
+        return !work.isEmpty() && CommandWords.named(run.command()).stream()
+                .allMatch(each -> Paths.within(work, tidy(Paths.in(work, each))));
     }
 
     private boolean types(final Set<String> words) {
@@ -225,7 +292,7 @@ public final class Permissions {
         if (system(wanted)) {
             return writable.stream().anyMatch(folder -> system(folder) && Paths.within(folder, wanted));
         }
-        return edits || writable.stream().anyMatch(folder -> Paths.within(folder, wanted));
+        return edits || mode == Mode.EDITS || writable.stream().anyMatch(folder -> Paths.within(folder, wanted));
     }
 
     private static boolean kept(final String path) {

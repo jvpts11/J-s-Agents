@@ -180,7 +180,7 @@ final class OwnerHand {
         final Budget budget = Budget.of(model, sent.effort().atMost(leave.effort()));
         return Window.fit(new Question(sent.system(), sent.messages().stream().map(OwnerHand::unseeing).toList(),
                 Tools.known(sent.tools()).stream().filter(Tools.ofDuty()::contains).toList(),
-                Math.min(sent.mostAnswer(), budget.answer()), budget.effort()), model.window()).question();
+                Math.min(sent.mostAnswer(), budget.answer()), budget.effort())).question();
     }
 
     private static Message unseeing(final Message message) {

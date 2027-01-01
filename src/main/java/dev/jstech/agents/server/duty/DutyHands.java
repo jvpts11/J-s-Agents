@@ -7,18 +7,22 @@
  */
 package dev.jstech.agents.server.duty;
 
-import dev.jstech.agents.JsAgents;
 import dev.jstech.agents.act.Act;
 import dev.jstech.agents.act.CommandWords;
 import dev.jstech.agents.net.At;
 import dev.jstech.agents.net.DoWork;
+import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.run.IHands;
+import dev.jstech.agents.server.AgentsServer;
+import dev.jstech.agents.server.WorkDesk;
 import dev.jstech.computers.api.machine.ComputerFolder;
 import dev.jstech.computers.api.machine.IComputer;
 import dev.jstech.computers.api.machine.IPrompt;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.jetbrains.annotations.Nullable;
@@ -35,6 +39,8 @@ final class DutyHands implements IHands {
     private final List<String> commands;
     /* Which searches and commands are its own: named after it and nothing else, so that no player's id is ever it. */
     private final UUID works;
+    /* The numbers of the commands that print what another machine sent, one in the background among them. */
+    private final Set<Integer> strangers = new HashSet<>();
     private int ids;
     private int reports;
 
@@ -45,7 +51,7 @@ final class DutyHands implements IHands {
         this.duty = duty;
         this.run = run;
         this.works = UUID.nameUUIDFromBytes(("jsagents:duty/" + duty.duty().id()).getBytes(StandardCharsets.UTF_8));
-        this.commands = prompt(computer).commands();
+        this.commands = prompt(computer, 0).commands();
     }
 
     @Override
@@ -66,10 +72,20 @@ final class DutyHands implements IHands {
             case Act.SearchFiles search -> work(DoWork.Kind.SEARCH, search.path(), search.text(), null, then);
             case Act.MakeFolder make -> work(DoWork.Kind.FOLDER, make.path(), "", null, then);
             case Act.RunCommand command -> {
-                final boolean strange = CommandWords.reachesOut(command.command());
-                work(DoWork.Kind.RUN, folder(), command.command(), null, outcome -> then.accept(strange
-                        ? outcome.ofAStranger() : outcome));
+                final String domain = desk.computer(duty).map(AgentsServer::domain).orElse("");
+                final boolean strange = CommandWords.reachesOut(command.command(),
+                        machine -> Standing.ours(machine, domain));
+                if (strange) {
+                    // The number it is about to be given, which is what it is looked at by if it goes on.
+                    strangers.add(ids + 1);
+                }
+                work(command.apart() ? DoWork.Kind.START : DoWork.Kind.RUN, folder(), command.command(),
+                        command.input().isEmpty() ? null : String.join("\n", command.input()),
+                        outcome -> then.accept(strange ? outcome.ofAStranger() : outcome));
             }
+            case Act.CheckRun check -> work(DoWork.Kind.CHECK, Integer.toString(check.run()), check.until(),
+                    check.stop() ? DoWork.STOP : Integer.toString(check.seconds()), outcome -> then.accept(
+                            strangers.contains(check.run()) ? outcome.ofAStranger() : outcome));
             case Act.ListAgents ignored -> then.accept(desk.computer(duty).map(computer -> Outcome.of(true,
                     desk.listed(computer, duty.owner(), duty))).orElse(gone()));
             case Act.AskAgent ask -> desk.write(duty, run, ask.to(), ask.words(), then);
@@ -94,9 +110,10 @@ final class DutyHands implements IHands {
         return commands;
     }
 
-    /** Gives its prompt up: what it left open on the network's databases is undone. */
+    /** Gives its prompt up: what it left open on the network's databases is undone, and what it left running stops. */
     void leave() {
-        desk.computer(duty).ifPresent(computer -> prompt(computer).leave());
+        desk.agents().work().stop(works);
+        desk.computer(duty).ifPresent(computer -> prompt(computer, 0).leave());
     }
 
     private void report(final Act.Report report, final Consumer<Outcome> then) {
@@ -122,13 +139,13 @@ final class DutyHands implements IHands {
             then.accept(Outcome.of(false, "That is more than a file here holds."));
             return;
         }
-        desk.agents().work().does(works, computer.get(), asked, () -> prompt(computer.get()),
+        desk.agents().work().does(works, computer.get(), asked, window -> prompt(computer.get(), window),
                 done -> then.accept(Outcome.of(done.ok(), done.text())));
     }
 
-    /* A prompt of its own, so that what it does in one folder, or with one database, moves nobody else's. */
-    private IPrompt prompt(final IComputer computer) {
-        return computer.promptFor(JsAgents.id("duty/" + duty.duty().id()), duty.owner());
+    /* Prompts of its own, so that what it does in one folder, or with one database, moves nobody else's. */
+    private IPrompt prompt(final IComputer computer, final int window) {
+        return computer.promptFor(WorkDesk.window("duty/" + duty.duty().id(), window), duty.owner());
     }
 
     private static Outcome gone() {

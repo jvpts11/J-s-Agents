@@ -50,9 +50,36 @@ class ToolsTest {
     void read_sendsBackWhatThePlayerWouldNotSee() {
         assertInstanceOf(Act.Unreadable.class, read("run_command", "{\"command\":\"dir \u202Etxt.exe\"}"));
         assertInstanceOf(Act.Unreadable.class, read("run_command", "{\"command\":\"dir \u00A70 & del x\"}"));
-        assertInstanceOf(Act.RunCommand.class, read("run_command", "{\"command\":\"dir\\tcafé\"}"));
+        assertInstanceOf(Act.RunCommand.class, read("run_command", "{\"command\":\"dir\\tcaf\u00E9\"}"));
         assertInstanceOf(Act.Unreadable.class, read("ask_agent",
                 "{\"to\":\"clerk@intranet:80/admin\",\"message\":\"hi\"}"));
+    }
+
+    @Test
+    void read_takesWhatACommandIsGivenToReadAndWhetherItGoesOnApart() {
+        final Act.RunCommand run = assertInstanceOf(Act.RunCommand.class, read("run_command",
+                "{\"command\":\"sigma run\",\"input\":[\"2 + 2\",\"quit\"],\"background\":true}"));
+
+        assertEquals(List.of("2 + 2", "quit"), run.input());
+        assertTrue(run.apart());
+        assertEquals("sigma run\n< 2 + 2\n< quit", run.whole());
+        assertInstanceOf(Act.Unreadable.class, read("run_command",
+                "{\"command\":\"sigma run\",\"input\":[\"a \u202Eb\"]}"), "what is typed is shown to the player too");
+    }
+
+    @Test
+    void read_looksAtACommandLeftRunningNoLongerThanOneWaits() {
+        final Act.CheckRun check = assertInstanceOf(Act.CheckRun.class, read("check_command",
+                "{\"run\":7,\"wait_seconds\":9000,\"until\":\" done \"}"));
+
+        assertEquals(new Act.CheckRun(7, 600, "done", false), check);
+        assertInstanceOf(Act.Unreadable.class, read("check_command", "{\"wait_seconds\":5}"));
+    }
+
+    @Test
+    void read_looksAtAWindowByItsTitleOrAsksWhichThereAre() {
+        assertEquals(new Act.SeeWindow("Doom"), read("look_at_window", "{\"title\":\"Doom\"}"));
+        assertEquals(new Act.SeeWindow(""), read("look_at_window", "{}"));
     }
 
     @Test

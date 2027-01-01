@@ -107,7 +107,8 @@ final class ModelMenu {
     }
 
     private String where(final AgentModel model) {
-        return session.link().serving(model).map(served -> AgentTexts.say(AgentTexts.SERVED_BY, served.host()))
+        return session.link().serving(model).map(served -> AgentTexts.say(AgentTexts.SERVED_BY,
+                        AgentTexts.host(served)))
                 .orElseGet(() -> AgentTexts.say(AgentTexts.NOT_LOADED));
     }
 }

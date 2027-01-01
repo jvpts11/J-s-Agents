@@ -6,5 +6,7 @@
   "quill": "#FFA85A34",
   "shade": "#FFC97A45",
   "shadow": "#FF26306A",
-  "shine": "#FFFFFFFF"
+  "shine": "#FFFFFFFF",
+  "star": "#FFFFD479",
+  "tongue": "#FFFF7A92"
 }

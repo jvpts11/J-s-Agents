@@ -9,6 +9,7 @@ package dev.jstech.agents.client.link;
 
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.net.Standing;
+import dev.jstech.agents.net.TalkOver;
 import dev.jstech.agents.provider.Failure;
 import dev.jstech.agents.provider.Provider;
 import dev.jstech.agents.run.IBrain;
@@ -34,7 +35,7 @@ public final class ClientBrain implements IBrain {
     }
 
     @Override
-    public Runnable ask(final UUID about, final Question question, final IHearing to) {
+    public Runnable ask(final UUID about, final Talk talk, final Question question, final IHearing to) {
         final AgentModel now = model.get();
         final Optional<Failure.Kind> stands = trouble(link, now);
         if (stands.isPresent()) {
@@ -42,9 +43,14 @@ public final class ClientBrain implements IBrain {
             return () -> { };
         }
         final Provider mine = Links.book().of(now);
-        final Answering answering = new Answering(link, now, mine.ready() ? mine : null, about, question, to);
+        final Answering answering = new Answering(link, now, mine.ready() ? mine : null, about, talk, question, to);
         answering.begin();
         return answering::stop;
+    }
+
+    @Override
+    public void over(final UUID talk) {
+        Links.send(new TalkOver(link.at(), talk));
     }
 
     /**

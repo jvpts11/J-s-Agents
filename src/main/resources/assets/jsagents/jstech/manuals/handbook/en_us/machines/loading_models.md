@@ -17,6 +17,12 @@ It worked when the light at the bottom left of the agent's window turns green, w
 
 Its weights go into the video memory of the machine's cards, and into its system memory when they do not fit, which is ten times slower. The context window takes what is left: a model found with one of 200K tokens may load on a desk with 16K of it, and forget sooner what was said. The bar at the top right of Brent's and Orion's windows shows how much it has.
 
+On the cards beside the weights stands every conversation the model is having, and each takes more room the longer it gets. A conversation left alone while others are answered may be put in system memory, and is there again when you go on with it. [](jsc:models_on_the_cards) tells how a machine shares its cards out, and the Neural Manager shows it.
+
+## Models of another network
+
+A model loaded on a federated network answers on yours too, once that network lets yours call it ([](jsc:wan_gateways)). `/model` and the list at the top of a window say whose machine it is: "Legend, served by legend-1 (AI Network)". Your own network's machines are taken first.
+
 ## How many at once
 
 A conversation holds some of its machine's tokens per tick while it is being answered: one for each million of the model's parameters, so 8,000 for Ode and four million for Big-Chungus ([](jsagents:finding_models)). When the machine has none left the next question waits, whoever asked first going first. More cards, or the same model on a second machine, serve more people.

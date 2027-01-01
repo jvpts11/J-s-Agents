@@ -38,20 +38,18 @@ final class Reviews {
      * What the reviewer is asked: what the player wanted, what was done about it since, and what the agent says. Only
      * the first is the player's word; all the rest is told apart as what it is.
      *
-     * @param job what the player left the agent there for, when it works on its own; empty for what they last asked
+     * @param entries what the answer showed, from its question on
+     * @param job     what the player left the agent there for, when it works on its own; empty for what they asked
      */
     static Message task(final List<Entry> entries, final String folder, final String job) {
-        int from = entries.size() - 1;
-        while (from > 0 && !(entries.get(from) instanceof Entry.Said)) {
-            from--;
-        }
-        final String asked = !job.isEmpty() ? job
-                : entries.get(from) instanceof Entry.Said said ? said.words() : "(their words are not here)";
+        final String words = entries.stream().filter(Entry.Said.class::isInstance)
+                .map(each -> ((Entry.Said) each).words()).collect(Collectors.joining("\n"));
+        final String asked = !job.isEmpty() ? job : words.isBlank() ? "(their words are not here)" : words;
         final List<Piece> out = new ArrayList<>();
         out.add(new Piece.Words("The player asked:\n" + asked + "\n\nWhat was done about it follows, each thing between"
                 + " its marks, and last what the agent says of it."));
         String account = "";
-        for (final Entry each : entries.subList(from, entries.size())) {
+        for (final Entry each : entries) {
             switch (each) {
                 case Entry.Did did when did.state() == Entry.Did.State.DONE && did.act().changes() ->
                         out.add(did(did, folder));

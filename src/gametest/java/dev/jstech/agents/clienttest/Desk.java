@@ -40,6 +40,8 @@ final class Desk {
     private final FakeProvider fake = new FakeProvider();
 
     static final int SETTLE = 6;
+    /* How long a menu takes to be drawn as it stands. */
+    private static final int DRAWN = 3;
     static final int WAIT = 400;
     static final String KEY = "sk-the-players-own";
     private static final int BOOT = 2_400;
@@ -97,7 +99,7 @@ final class Desk {
 
     /** Opens the agent's window from the desktop's menu of programs, and waits for it to know its computer. */
     Desk opens(final Brand brand) {
-        test.then(SETTLE, () -> launch(brand.shown()))
+        launches(brand.shown())
                 .thenWaitUntil(() -> Opened.window() != null && Opened.window().session().link().standing()
                         .isPresent(), WAIT, brand.shown() + " to open");
         return this;
@@ -105,7 +107,7 @@ final class Desk {
 
     /** Opens the system's terminal and types that line. */
     Desk types(final String line) {
-        test.then(SETTLE, () -> launch(TERMINAL))
+        launches(TERMINAL)
                 .then(SETTLE * 2, () -> test.type(line))
                 .then(1, () -> test.key(GLFW.GLFW_KEY_ENTER));
         return this;
@@ -163,11 +165,28 @@ final class Desk {
         return Opened.window().session().link().serving(model).isPresent();
     }
 
-    private void launch(final String label) {
+    /*
+     * Opens the menu of programs, brings that one into sight and clicks it: a step each, since the menu takes a click
+     * on what it has drawn, as it does a player's.
+     */
+    private ClientTestHelper launches(final String label) {
+        test.then(SETTLE, () -> {
+                    final DesktopScreen desktop = test.screen(DesktopScreen.class);
+                    test.click(desktop.startButtonX(), desktop.startButtonY());
+                })
+                .then(DRAWN, () -> itemOf(label))
+                .then(DRAWN, () -> {
+                    final int[] at = itemOf(label);
+                    test.click(at[0], at[1]);
+                });
+        return test;
+    }
+
+    /* Where the menu has that program, which it turns to where it is not one of those it shows first. */
+    private int[] itemOf(final String label) {
         final DesktopScreen desktop = test.screen(DesktopScreen.class);
-        test.click(desktop.startButtonX(), desktop.startButtonY());
         final int item = desktop.launcherLabels().indexOf(label);
         test.assertTrue(item >= 0, "the menu lists " + label + ": " + desktop.launcherLabels());
-        test.click(desktop.startMenuItemX(item), desktop.startMenuItemY(item));
+        return new int[] {desktop.startMenuItemX(item), desktop.startMenuItemY(item)};
     }
 }

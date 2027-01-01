@@ -46,10 +46,10 @@ Table: Os catorze modelos
 | Orion-pro | 1,2 TB e 2M |
 | Orion-ultra | 4 TB e 4M |
 
-Um modelo maior não quer dizer uma resposta melhor, porque a resposta é tão boa quanto o modelo real que você coloca por trás dele. O que o maior tem é uma janela de contexto mais longa, mais passos e mais esforço para cada pergunta ([](jsagents:trying_harder)), e o direito de se gabar dele para os amigos.
+Um modelo maior não quer dizer uma resposta melhor, porque a resposta é tão boa quanto o modelo real que você coloca por trás dele. O que o maior tem é uma janela de contexto mais longa, mais esforço para cada pergunta ([](jsagents:trying_harder)), uma memória melhor ([](jsagents:what_it_remembers)), e o direito de se gabar dele para os amigos.
 
 > [!DEFINE] Janela de contexto
-> Quanto de uma conversa um modelo segura de uma vez, em tokens. O que não cabe é esquecido, começando pelo mais antigo.
+> Quanto do que ele mesmo escreveu numa conversa um modelo segura de uma vez, em tokens. Quando enche, a conversa é compactada numa página de anotações.
 
 > [!DEFINE] Token
 > Um pedacinho de palavra, de umas quatro letras. Tudo o que um modelo lê e escreve é contado neles.

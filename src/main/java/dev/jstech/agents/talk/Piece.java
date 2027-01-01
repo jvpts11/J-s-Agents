@@ -33,9 +33,19 @@ public sealed interface Piece {
     /** A picture shown to the agent, as the PNG a provider takes; its name says what it is of. */
     record Picture(String name, byte[] png) implements Piece {
 
+        /** What the picture of the whole screen is called. */
+        public static final String SCREEN = "screen";
+        /** What the name of a window's picture begins with. */
+        public static final String WINDOW = "the window ";
+
         public Picture {
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(png, "png");
+        }
+
+        /** Whether a picture called that is one the player gave by their own hand, and none the agent looked at. */
+        public static boolean isGiven(final String name) {
+            return !name.equals(SCREEN) && !name.startsWith(WINDOW);
         }
     }
 

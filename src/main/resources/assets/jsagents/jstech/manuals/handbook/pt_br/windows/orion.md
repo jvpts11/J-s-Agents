@@ -17,7 +17,7 @@ Mesmo sem compartilhar, o Orion pode pedir para dar uma olhada, uma vez só, e v
 
 ## Quanto ele segura
 
-A barra no alto à direita mostra quanto da janela de contexto a conversa já ocupa. Quando enche, o mais antigo vai embora, e o Orion vai perguntar, com toda a educação, do que vocês estavam falando.
+A barra no alto à direita mostra quanto da janela de contexto a conversa já ocupa. Quando ela enche, a conversa é compactada, e uma faixa em cima dela conta quantas vezes o céu dele foi dobrado ([](jsagents:what_it_remembers)).
 
 ## Se algo der errado
 

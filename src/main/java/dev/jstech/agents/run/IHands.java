@@ -72,4 +72,9 @@ public interface IHands {
 
     /** Stops whatever is under way, a command that takes its time above all. */
     void stop();
+
+    /** Stops the commands left running in the background too: whoever could look at them is gone. */
+    default void letGo() {
+        stop();
+    }
 }

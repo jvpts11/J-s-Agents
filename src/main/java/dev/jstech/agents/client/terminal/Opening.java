@@ -7,20 +7,35 @@
  */
 package dev.jstech.agents.client.terminal;
 
+import dev.jstech.agents.act.Mode;
+import dev.jstech.agents.content.AgentOptions;
 import dev.jstech.agents.model.Effort;
 import dev.jstech.computers.api.client.ITerminal;
 import java.util.Optional;
 
 /**
- * What an agent's command was typed with: the folder it works in, how hard it is to try when that was said, what it is
- * asked, which may be nothing yet, and whether the player typed all that themself. The words come back from the server,
- * so an agent asks nothing on them alone when they are not the ones that stand in the line the player typed: they are
- * shown, and wait for a key of the player's.
+ * What an agent's command was typed with: the folder it works in, what was said of how it is to work, what it is asked,
+ * which may be nothing yet, and whether the player typed all that themself. The words come back from the server, so an
+ * agent asks nothing on them alone when they are not the ones that stand in the line the player typed: they are shown,
+ * and wait for a key of the player's.
+ *
+ * @param how what was said before the request; nothing of it holds when the player did not type it
  */
-record Opening(String folder, Optional<Effort> effort, String request, boolean typed) {
+record Opening(String folder, How how, String request, boolean typed) {
 
-    /* What stands before how hard it is to try, ahead of the request. */
-    private static final String EFFORT = "--effort";
+    /**
+     * How the agent is to work, as far as it was said.
+     *
+     * @param goal   whether the request is a goal
+     * @param goesOn whether it goes on with the last conversation of the folder
+     * @param picks  whether the player picks which one to go on with
+     * @param prints whether it does what is asked and gives the prompt back
+     */
+    record How(Optional<Effort> effort, Optional<Mode> mode, boolean goal, boolean goesOn, boolean picks,
+               boolean prints) {
+
+        static final How USUAL = new How(Optional.empty(), Optional.empty(), false, false, false, false);
+    }
 
     /** Reads what the terminal was opened with. */
     static Opening of(final ITerminal terminal) {
@@ -32,14 +47,50 @@ record Opening(String folder, Optional<Effort> effort, String request, boolean t
         final String[] told = argument.split("\n", 2);
         final String said = told.length > 1 ? told[1].strip() : "";
         final boolean typed = spaced(line).contains(spaced(said));
-        final String[] parts = said.split("\\s+", 3);
-        final Optional<Effort> effort = parts.length > 1 && parts[0].equals(EFFORT) ? Effort.of(parts[1])
-                : Optional.empty();
-        if (effort.isEmpty()) {
-            return new Opening(told[0], effort, said, typed);
+        How how = How.USUAL;
+        String rest = said;
+        while (rest.startsWith("-") && rest.length() > 1) {
+            final String[] parts = rest.split("\\s+", 2);
+            final String after = parts.length > 1 ? parts[1].strip() : "";
+            if (parts[0].equals(AgentOptions.EFFORT)) {
+                final String[] hard = after.split("\\s+", 2);
+                final Optional<Effort> effort = Effort.of(hard[0]);
+                if (effort.isEmpty()) {
+                    // What stands there is no effort, so all of it is what the agent is asked.
+                    break;
+                }
+                how = new How(effort, how.mode(), how.goal(), how.goesOn(), how.picks(), how.prints());
+                rest = hard.length > 1 ? hard[1].strip() : "";
+            } else {
+                final How next = one(how, parts[0]);
+                if (next == null) {
+                    break;
+                }
+                how = next;
+                rest = after;
+            }
         }
-        return new Opening(told[0], typed ? effort : Optional.empty(), parts.length > 2 ? unquoted(parts[2].strip())
-                : "", typed);
+        return new Opening(told[0], typed ? how : How.USUAL, how == How.USUAL ? rest : unquoted(rest), typed);
+    }
+
+    /* The same with what that word says of it, or null when it says nothing. */
+    private static How one(final How so, final String word) {
+        return switch (word) {
+            case AgentOptions.PLAN -> new How(so.effort(), Optional.of(Mode.PLAN), so.goal(), so.goesOn(), so.picks(),
+                    so.prints());
+            case AgentOptions.EDITS -> new How(so.effort(), Optional.of(Mode.EDITS), so.goal(), so.goesOn(), so.picks(),
+                    so.prints());
+            case AgentOptions.AUTO -> new How(so.effort(), Optional.of(Mode.AUTO), so.goal(), so.goesOn(), so.picks(),
+                    so.prints());
+            case AgentOptions.GOAL -> new How(so.effort(), so.mode(), true, so.goesOn(), so.picks(), so.prints());
+            case AgentOptions.CONTINUE, AgentOptions.CONTINUE_SHORT -> new How(so.effort(), so.mode(), so.goal(), true,
+                    so.picks(), so.prints());
+            case AgentOptions.RESUME, AgentOptions.RESUME_SHORT -> new How(so.effort(), so.mode(), so.goal(),
+                    so.goesOn(), true, so.prints());
+            case AgentOptions.PRINT, AgentOptions.PRINT_SHORT -> new How(so.effort(), so.mode(), so.goal(),
+                    so.goesOn(), so.picks(), true);
+            default -> null;
+        };
     }
 
     private static String unquoted(final String text) {

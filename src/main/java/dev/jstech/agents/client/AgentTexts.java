@@ -8,6 +8,7 @@
 package dev.jstech.agents.client;
 
 import dev.jstech.agents.model.AgentModel;
+import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.provider.Failure;
 import dev.jstech.agents.run.Entry;
 import dev.jstech.core.text.GameText;
@@ -31,6 +32,7 @@ public final class AgentTexts {
             "The pictures you save from GFT are kept here.");
     public static final TextKey PROVIDERS = TextKey.of("jsagents.chat.providers", "Providers...");
     public static final TextKey SERVED_BY = TextKey.of("jsagents.chat.served_by", "served by %s");
+    private static final TextKey HOST = TextKey.of("jsagents.chat.host", "%s (%s)");
     public static final TextKey SERVED_ON = TextKey.of("jsagents.chat.served_on", "%s on %s");
     public static final TextKey NOT_SERVED = TextKey.of("jsagents.chat.not_served", "no machine serves it");
     public static final TextKey NOT_LOADED = TextKey.of("jsagents.chat.not_loaded", "not loaded");
@@ -71,6 +73,11 @@ public final class AgentTexts {
     public static final TextKey UP = TextKey.of("jsagents.chat.up", "..  up");
     public static final TextKey READING_FOLDER = TextKey.of("jsagents.chat.reading_folder", "Looking...");
     public static final TextKey MORE_FILES = TextKey.of("jsagents.chat.more_files", "+%s");
+    /* The name of a file let go over the window. */
+    public static final TextKey NO_PICTURE = TextKey.of("jsagents.chat.no_picture",
+            "%s is no picture that reads here: a PNG, JPEG, BMP or GIF of 16 MB at most does.");
+    public static final TextKey SEES_NONE = TextKey.of("jsagents.chat.sees_none",
+            "%s's provider sees no pictures. It is told of this one, and can ask Orion what is in it.");
     public static final TextKey NAME_TAKEN = TextKey.of("jsagents.project.name_taken",
             "Another project has that name.");
     public static final TextKey SPENT = TextKey.of("jsagents.chat.spent", "questions: %s, tokens: %s");
@@ -84,8 +91,18 @@ public final class AgentTexts {
     public static final TextKey DELETED = TextKey.of("jsagents.did.deleted", "Delete %s");
     public static final TextKey MADE_FOLDER = TextKey.of("jsagents.did.made_folder", "Make the folder %s");
     public static final TextKey RAN = TextKey.of("jsagents.did.ran", "Run: %s");
+    public static final TextKey RAN_APART = TextKey.of("jsagents.did.ran_apart", "Run in the background: %s");
+    /* The number the command in the background was given. */
+    public static final TextKey LOOKED_AT_RUN = TextKey.of("jsagents.did.looked_at_run", "Look at run %s");
+    public static final TextKey WAITED_FOR_RUN = TextKey.of("jsagents.did.waited_for_run", "Wait for run %s");
+    public static final TextKey STOPPED_RUN = TextKey.of("jsagents.did.stopped_run", "Stop run %s");
+    public static final TextKey LOOKED_AT_WINDOW = TextKey.of("jsagents.did.looked_at_window",
+            "Look at the window %s");
+    public static final TextKey LOOKED_WHICH = TextKey.of("jsagents.did.looked_which",
+            "Look which windows are open");
     public static final TextKey LOOKED = TextKey.of("jsagents.did.looked", "Look at the screen");
     public static final TextKey DREW = TextKey.of("jsagents.did.drew", "Draw %s");
+    public static final TextKey LOOKED_UP = TextKey.of("jsagents.did.looked_up", "Look up %s in the manuals");
     public static final TextKey ASKED_WHO = TextKey.of("jsagents.did.asked_who", "Ask who else is at work");
     public static final TextKey WROTE_TO = TextKey.of("jsagents.did.wrote_to", "Write to %s");
     public static final TextKey DEPLOYED = TextKey.of("jsagents.did.deployed", "Leave %s at work");
@@ -94,6 +111,9 @@ public final class AgentTexts {
     public static final TextKey REVIEW = TextKey.of("jsagents.helper.review", "Second look");
     public static final TextKey REVIEWS = TextKey.of("jsagents.helper.reviews",
             "Looks over what was done, against what you asked");
+    public static final TextKey CHECK = TextKey.of("jsagents.helper.check", "Goal");
+    public static final TextKey CHECKS = TextKey.of("jsagents.helper.checks", "Looks whether each check holds");
+    public static final TextKey NOT_NOW = TextKey.of("jsagents.did.not_now", "not while planning");
     public static final TextKey SLIPPED = TextKey.of("jsagents.did.slipped", "Asked for something it does not have");
     public static final TextKey LINES = TextKey.of("jsagents.did.lines", "%s lines");
     public static final TextKey INSIDE = TextKey.of("jsagents.did.inside", "%s inside");
@@ -106,6 +126,8 @@ public final class AgentTexts {
     public static final TextKey WANTS_WRITE = TextKey.of("jsagents.wants.write", "%s wants to change:");
     public static final TextKey WANTS_DELETE = TextKey.of("jsagents.wants.delete", "%s wants to delete:");
     public static final TextKey WANTS_FOLDER = TextKey.of("jsagents.wants.folder", "%s wants to make the folder:");
+    public static final TextKey WANTS_WINDOW = TextKey.of("jsagents.wants.window",
+            "%s wants to look at a window of your desktop.");
     public static final TextKey WANTS_SCREEN = TextKey.of("jsagents.wants.screen", "%s wants to look at your screen.");
     public static final TextKey WANTS_WRITE_TO = TextKey.of("jsagents.wants.write_to", "%s wants to write to:");
     public static final TextKey WANTS_DEPLOY = TextKey.of("jsagents.wants.deploy", "%s wants to leave at work:");
@@ -131,6 +153,7 @@ public final class AgentTexts {
     public static final TextKey NO = TextKey.of("jsagents.wants.no", "No");
     public static final TextKey NO_INSTEAD = TextKey.of("jsagents.wants.no_instead",
             "No, and tell %s what to do instead");
+    public static final TextKey MORE_BELOW = TextKey.of("jsagents.wants.more_below", "%s more lines below: Page Down");
     public static final TextKey MORE_LINES = TextKey.of("jsagents.wants.more_lines", "%s more lines");
 
     public static final TextKey THINKING = TextKey.of("jsagents.state.thinking", "%s is thinking...");
@@ -141,6 +164,8 @@ public final class AgentTexts {
     public static final TextKey WORKING = TextKey.of("jsagents.state.working", "%s is working...");
 
     private static final TextKey STOPPED = TextKey.of("jsagents.note.stopped", "Stopped.");
+    private static final TextKey CUT_SHORT = TextKey.of("jsagents.note.cut_short",
+            "It stopped here, in the middle of its work. Ask it to go on.");
     private static final TextKey CUT = TextKey.of("jsagents.note.cut",
             "The answer reached the most one takes, and was cut there. Ask it to go on.");
     private static final TextKey DECLINED = TextKey.of("jsagents.note.declined", "%s will not answer this.");
@@ -148,6 +173,11 @@ public final class AgentTexts {
     private static final TextKey TOO_MANY = TextKey.of("jsagents.note.too_many",
             "%s took all the steps one question has. Ask it to go on.");
 
+    private static final TextKey GOING_ROUND = TextKey.of("jsagents.note.going_round",
+            "%s was going round in circles: the same thing failed the same way again and again. It was stopped.");
+    private static final TextKey GOAL_REACHED = TextKey.of("jsagents.note.goal_reached", "The goal is reached.");
+    private static final TextKey GOAL_GIVEN_UP = TextKey.of("jsagents.note.goal_given_up",
+            "The goal was given up. What stands in its way is told above.");
     private static final TextKey NOT_KEPT = TextKey.of("jsagents.note.not_kept",
             "This conversation could not be kept: the computer's disk may be full. It is tried again.");
     private static final TextKey NOT_WHOLE = TextKey.of("jsagents.note.not_whole",
@@ -225,15 +255,24 @@ public final class AgentTexts {
         return GameText.resolve(with.length == 0 ? key.text() : key.with(with));
     }
 
+    /** The machine a model is loaded on, with the network it is on where that is another one than the computer's. */
+    public static String host(final Standing.Served served) {
+        return served.network().isEmpty() ? served.host() : say(HOST, served.host(), served.network());
+    }
+
     /** What a note says of an answer of that model's. */
     public static String say(final Entry.Noted.Note note, final AgentModel model) {
         final String agent = model.brand().shown();
         return switch (note) {
             case STOPPED -> say(STOPPED);
+            case CUT_SHORT -> say(CUT_SHORT);
             case CUT -> say(CUT);
             case DECLINED -> say(DECLINED, agent);
             case SILENT -> say(SILENT, agent);
             case TOO_MANY_STEPS -> say(TOO_MANY, agent);
+            case GOING_ROUND -> say(GOING_ROUND, agent);
+            case GOAL_REACHED -> say(GOAL_REACHED);
+            case GOAL_GIVEN_UP -> say(GOAL_GIVEN_UP);
             case NOT_KEPT -> say(NOT_KEPT);
             case NOT_WHOLE -> say(NOT_WHOLE);
             case NOT_YOURS -> say(NOT_YOURS, agent);

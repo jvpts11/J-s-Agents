@@ -18,7 +18,7 @@ import java.util.Objects;
 public sealed interface Act {
 
     /** The most letters a file is written or changed with at once: a little over what a file of a computer holds. */
-    int MOST_TEXT = 33_000;
+    int MOST_TEXT = 1_050_000;
 
     /** Lists a folder. */
     record ListFiles(String path) implements Act {
@@ -46,12 +46,45 @@ public sealed interface Act {
     record MakeFolder(String path) implements Act {
     }
 
-    /** Types a line at the computer's prompt. */
-    record RunCommand(String command) implements Act {
+    /**
+     * Types a line at the computer's prompt.
+     *
+     * @param input what is typed to whatever the line starts, a line each time it asks for one
+     * @param apart whether it goes on in the background, where {@link CheckRun} looks at it, and nothing waits for it
+     */
+    record RunCommand(String command, List<String> input, boolean apart) implements Act {
+
+        public RunCommand {
+            input = List.copyOf(input);
+        }
+
+        public RunCommand(final String command) {
+            this(command, List.of(), false);
+        }
+
+        /** The line as the player is shown it before they let it be typed, what is typed after it under it. */
+        public String whole() {
+            return input.isEmpty() ? command : command + "\n< " + String.join("\n< ", input);
+        }
+    }
+
+    /**
+     * Looks at a line of its own that goes on in the background, and waits for it a while.
+     *
+     * @param run     the number it was given
+     * @param seconds how long to wait for its end; 0 only looks
+     * @param until   the wait is over too once it prints this, whatever its case; empty for nothing
+     * @param stop    whether it is stopped
+     */
+    record CheckRun(int run, int seconds, String until, boolean stop) implements Act {
     }
 
     /** Looks at the computer's screen. */
     record SeeScreen() implements Act {
+    }
+
+    /** Looks at one window of the computer's desktop, called that; empty asks what the windows there are called. */
+    record SeeWindow(String title) implements Act {
     }
 
     /**
@@ -92,6 +125,10 @@ public sealed interface Act {
 
     /** Tells the player something, from an agent that works on its own. */
     record Report(String words, boolean urgent) implements Act {
+    }
+
+    /** Looks something up in the game's manuals: a page by its title, or the pages that speak of it. */
+    record LookUp(String words) implements Act {
     }
 
     /** What the model asked for that is nothing it can have: an unknown tool, or an input that does not read. */

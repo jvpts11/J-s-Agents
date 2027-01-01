@@ -40,6 +40,9 @@ public final class AgentsNet {
         ComputerMessages.register(registrar, TakeTurn.TYPE, TakeTurn.CODEC, TakeTurn::host,
                 (message, sender, computer) -> AgentsServer.now().ifPresent(server ->
                         server.turns().take(sender, computer, message)));
+        ComputerMessages.register(registrar, TalkOver.TYPE, TalkOver.CODEC, TalkOver::host,
+                (message, sender, computer) -> AgentsServer.now().ifPresent(server ->
+                        server.turns().over(computer, message.talk())));
         ComputerMessages.register(registrar, DoWork.TYPE, DoWork.CODEC, DoWork::host,
                 (message, sender, computer) -> AgentsServer.now().ifPresent(server ->
                         server.does(sender, computer, message)));

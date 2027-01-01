@@ -20,7 +20,9 @@ import dev.jstech.agents.server.Serving;
 import dev.jstech.agents.talk.Question;
 import dev.jstech.agents.talk.Tokens;
 import dev.jstech.computers.api.ai.ITokenLease;
+import dev.jstech.computers.api.ai.LanguageModels;
 import dev.jstech.computers.api.ai.LoadedLanguageModel;
+import dev.jstech.computers.api.ai.ModelConversation;
 import dev.jstech.computers.api.network.INetwork;
 import dev.jstech.computers.api.network.Networks;
 import java.util.List;
@@ -42,6 +44,7 @@ final class DutyBrain implements IBrain {
     private final UUID payer;
     @Nullable
     private Asking asking;
+    private Talk talk = new Talk(UUID.randomUUID(), "");
 
     private static final int EVERY = 5;
     private static final int RENEW = 40;
@@ -78,7 +81,8 @@ final class DutyBrain implements IBrain {
     }
 
     @Override
-    public Runnable ask(final UUID about, final Question question, final IHearing to) {
+    public Runnable ask(final UUID about, final Talk which, final Question question, final IHearing to) {
+        talk = which;
         final Asking one = new Asking(about, question, to);
         asking = one;
         return () -> {
@@ -86,6 +90,11 @@ final class DutyBrain implements IBrain {
                 letGo();
             }
         };
+    }
+
+    @Override
+    public void over(final UUID which) {
+        network().ifPresent(on -> LanguageModels.forget(on, which));
     }
 
     /** Goes on: takes a machine's tokens once there are some, and holds on to them while the answer comes. */
@@ -118,7 +127,8 @@ final class DutyBrain implements IBrain {
         }
         // A player who waits at a screen is served before one nobody watches.
         final boolean waits = network.filter(on -> desk.agents().turns().waits(on.id(), model)).isPresent();
-        now.lease = waits ? null : Serving.hold(serving, duty.duty().name()).orElse(null);
+        now.lease = waits ? null : Serving.hold(serving, new ModelConversation(talk.id(), duty.duty().name(),
+                duty.ownerName(), Tokens.of(now.question))).orElse(null);
         if (now.lease == null) {
             now.to.queued(0);
         } else {
@@ -162,7 +172,7 @@ final class DutyBrain implements IBrain {
             return;
         }
         final ProviderClient.Call call = agents.client().ask(provider, now.question.trying(agents.book().mostEffort())
-                .within(Budget.answer(agents.book().mostEffort())), new IAnswerListener() {
+                .within(Budget.MOST_ANSWER), new IAnswerListener() {
                     @Override
                     public void words(final String more) {
                         // Nobody watches it write.

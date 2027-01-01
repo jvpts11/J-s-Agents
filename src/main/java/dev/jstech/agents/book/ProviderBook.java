@@ -56,6 +56,9 @@ public final class ProviderBook {
     private int questionsAnHour = QUESTIONS_AN_HOUR;
     private int wakesAnHour = WAKES_AN_HOUR;
     private Effort mostEffort = MOST_EFFORT;
+    /* Whether a player may let an agent go on by itself here, and how often one question may ask these providers. */
+    private boolean auto = true;
+    private int mostSteps;
     private long tokensAnHour = TOKENS_AN_HOUR;
     private long allTokensAnHour;
     private boolean loaded;
@@ -83,6 +86,8 @@ public final class ProviderBook {
     private static final String QUESTIONS = "questions_an_hour";
     private static final String WAKES = "wakes_an_hour";
     private static final String EFFORT = "most_effort";
+    private static final String AUTO = "auto_mode";
+    private static final String STEPS = "most_steps";
     private static final String TOKENS = "tokens_an_hour";
     private static final String ALL_TOKENS = "all_tokens_an_hour";
     /* What a server's owner writes in place of a key that is in the machine's environment, and nowhere in a file. */
@@ -250,6 +255,16 @@ public final class ProviderBook {
         return mostEffort;
     }
 
+    /** Whether a player may set an agent to go on by itself on this server, asking about next to nothing. */
+    public synchronized boolean auto() {
+        return auto;
+    }
+
+    /** How often one question may ask this book's providers at most; 0 for as often as it takes. */
+    public synchronized int mostSteps() {
+        return mostSteps;
+    }
+
     /** The ids of the models this book has a provider ready for. */
     public synchronized List<String> ready() {
         return AgentModels.ALL.stream().filter(model -> of(model).ready()).map(AgentModel::id).toList();
@@ -290,6 +305,8 @@ public final class ProviderBook {
         questionsAnHour = QUESTIONS_AN_HOUR;
         wakesAnHour = WAKES_AN_HOUR;
         mostEffort = MOST_EFFORT;
+        auto = true;
+        mostSteps = 0;
         tokensAnHour = TOKENS_AN_HOUR;
         allTokensAnHour = 0L;
     }
@@ -302,6 +319,8 @@ public final class ProviderBook {
         wakesAnHour = number(in, WAKES, WAKES_AN_HOUR);
         tokensAnHour = tokens(in, TOKENS, TOKENS_AN_HOUR);
         allTokensAnHour = tokens(in, ALL_TOKENS, 0L);
+        auto = !Boolean.FALSE.equals(in.get(AUTO));
+        mostSteps = number(in, STEPS, 0);
         if (in.get(EFFORT) instanceof Object said) {
             final Optional<Effort> effort = Effort.of(said.toString());
             effort.ifPresentOrElse(some -> mostEffort = some, () -> wrong(EFFORT + " = " + said
@@ -412,8 +431,15 @@ public final class ProviderBook {
             out.setComment(ALL_TOKENS, " The same for all the players together; 0 for no limit.");
             out.set(EFFORT, mostEffort.id());
             out.setComment(EFFORT, " The hardest an agent tries with your keys, whatever its player picked: how long"
-                    + " it thinks, and how many steps, helpers and second looks it takes over a question: \"low\","
+                    + " it thinks, and how many second looks it takes over what it did: \"low\","
                     + " \"medium\", \"high\", \"extra\" or \"max\". Each costs more than the one before.");
+            out.set(STEPS, mostSteps);
+            out.setComment(STEPS, " How many times one question may ask your provider before it has to end, 0 for as"
+                    + " often as it takes. Each thing an agent does is a step: this is for whoever pays for the key.");
+            out.set(AUTO, auto);
+            out.setComment(AUTO, " Whether players may set an agent to its auto mode here, in which it goes on by"
+                    + " itself and asks before next to nothing, whoever's keys answer. It still asks before it touches"
+                    + " a system's own files, goes to another machine or leaves an agent at work.");
             out.set(WAKES, wakesAnHour);
             out.setComment(WAKES, " How many times an hour each deployed agent wakes at most, whoever's keys"
                     + " answer for it; 0 for none to work on this server.");

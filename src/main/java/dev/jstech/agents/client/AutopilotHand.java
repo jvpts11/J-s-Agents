@@ -38,7 +38,8 @@ final class AutopilotHand implements IAutopilotAnswerer {
     /* The model that would answer as it was last asked, for the pane to name. */
     private AgentModel answering = AgentModels.ALL.getFirst();
 
-    private static final int MOST = 1_024;
+    /* A model's thinking counts as its answer does, so three sentences may take far more than they are long. */
+    private static final int MOST = 8_192;
     /* What the player's file says for Autopilot to stay inside the game. */
     private static final String OFF = "off";
 
@@ -77,7 +78,8 @@ final class AutopilotHand implements IAutopilotAnswerer {
         final Prompts.Place place = new Prompts.Place(link.standing().map(Standing::computer).orElse(""),
                 link.standing().map(Standing::system).orElse(""), List.of(), "", "");
         final StringBuilder so = new StringBuilder();
-        new ClientBrain(link, () -> model).ask(UUID.randomUUID(), new Question(Prompts.autopilot(model.brand(), place),
+        new ClientBrain(link, () -> model).ask(UUID.randomUUID(), new IBrain.Talk(UUID.randomUUID(), "Autopilot"),
+                new Question(Prompts.autopilot(model.brand(), place),
                 List.of(Message.said(question)), List.of(), MOST, Effort.LOW), new IBrain.IHearing() {
                     @Override
                     public void queued(final int before) {
@@ -93,8 +95,10 @@ final class AutopilotHand implements IAutopilotAnswerer {
                     @Override
                     public void done(final Answer answer) {
                         final String words = answer.message().words().strip();
-                        reply.done(words.isEmpty() ? AgentTexts.say(Entry.Noted.Note.SILENT,
-                                model) : words);
+                        final boolean cut = answer.end() == Answer.End.CUT;
+                        final String note = !cut && !words.isEmpty() ? ""
+                                : AgentTexts.say(cut ? Entry.Noted.Note.CUT : Entry.Noted.Note.SILENT, model);
+                        reply.done(words.isEmpty() || note.isEmpty() ? words + note : words + "\n" + note);
                     }
 
                     @Override

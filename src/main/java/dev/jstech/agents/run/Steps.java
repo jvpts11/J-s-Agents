@@ -11,17 +11,18 @@ import dev.jstech.agents.model.Budget;
 
 /**
  * How often a provider is asked over one question of the player's, by the agent and by everybody it sets to work for
- * it. Each of them has steps of its own, so without one count for them all a question would have no end the player was
- * told of.
+ * it: whoever pays for a server's key may hold it to a number. With none said it takes as many as it takes.
  */
 final class Steps {
 
     private int left;
+    private final boolean counted;
 
     /** How many times over an agent's own steps all of them together take, as the handbook tells the player. */
     static final int TIMES = 2;
 
     Steps(final Budget budget) {
+        this.counted = budget.steps() > 0;
         this.left = budget.steps() * TIMES;
     }
 
@@ -32,6 +33,6 @@ final class Steps {
 
     /** Whether there are any left for whoever helps: the last ones are the agent's, to say how it stands. */
     boolean spent() {
-        return left <= 1;
+        return counted && left <= 1;
     }
 }

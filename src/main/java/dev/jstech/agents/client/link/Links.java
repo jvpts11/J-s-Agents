@@ -81,7 +81,7 @@ public final class Links {
                 case WorkDone done -> List.copyOf(COMPUTERS.values()).forEach(computer -> computer.done(done));
                 case WorkGoesOn on -> COMPUTERS.values().forEach(computer -> computer.goesOn(on.ids()));
                 case TurnStands turn -> turn(turn.turn()).ifPresent(answering -> answering.stands(turn));
-                case RelayWords words -> turn(words.turn()).ifPresent(answering -> answering.relayed(words.words()));
+                case RelayWords words -> turn(words.turn()).ifPresent(answering -> answering.relayed(words));
                 case RelayOver over -> turn(over.turn()).ifPresent(answering -> answering.relayedLast(over));
                 case AskOwner asked -> OWNER.asked(asked);
                 case StopOwner stop -> OWNER.stopped(stop);
@@ -215,6 +215,7 @@ public final class Links {
     }
 
     private static void tellTurns() {
-        send(new TurnsKept(TURNS.keySet().stream().limit(TurnsKept.MOST).toList()));
+        send(new TurnsKept(TURNS.entrySet().stream().limit(TurnsKept.MOST).map(each ->
+                new TurnsKept.Turn(each.getKey(), each.getValue().tokens())).toList()));
     }
 }

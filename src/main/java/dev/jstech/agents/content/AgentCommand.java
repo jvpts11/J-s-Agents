@@ -44,13 +44,27 @@ final class AgentCommand implements IShellCommand {
                 "Has tome, ClosedAI's agent, do one thing in this folder");
         private static final TextKey ORION = TextKey.of("jsagents.command.orion",
                 "Opens Orion-CLI, Doodle's agent, which sees the screen");
-        private static final TextKey USAGE = TextKey.of("jsagents.command.usage",
-                "%s [--effort low|medium|high|xhigh|max] [request]");
+        private static final TextKey USAGE = TextKey.of("jsagents.command.usage", "%s [options] [request]");
         private static final TextKey ABOUT = TextKey.of("jsagents.command.about",
                 "Works on the files of this computer, in the folder you are in. It asks before it changes anything or"
                         + " runs a command. A model of its has to be loaded on a machine of the network.");
         private static final TextKey EFFORT = TextKey.of("jsagents.command.effort",
-                "How hard it tries: more steps, more thought and a longer wait. A small model stops at medium.");
+                "How hard it tries: more thought and a longer wait. A small model stops at medium.");
+        private static final TextKey MODE = TextKey.of("jsagents.command.mode",
+                "How much it does before it asks: --edits changes files on its own, --auto goes on by itself until it"
+                        + " is done. It asks about everything when neither is said.");
+        private static final TextKey PLAN = TextKey.of("jsagents.command.plan",
+                "Only reads, and shows a plan that nothing is changed before you accept");
+        private static final TextKey GOAL = TextKey.of("jsagents.command.goal",
+                "The request is something you want to be so: it works round after round until it is");
+        private static final TextKey CONTINUE = TextKey.of("jsagents.command.continue",
+                "Goes on with the last conversation held in this folder");
+        private static final TextKey RESUME = TextKey.of("jsagents.command.resume",
+                "Has you pick which conversation it goes on with");
+        private static final TextKey PRINT = TextKey.of("jsagents.command.print",
+                "Does what is asked, prints its answer and gives the prompt back");
+        private static final TextKey UNKNOWN = TextKey.of("jsagents.command.unknown_option",
+                "%1$s: unknown option %2$s. help %1$s lists what there is");
         private static final TextKey REQUEST = TextKey.of("jsagents.command.request",
                 "What you want done, in quotes when it has any of | < > in it");
         private static final TextKey EXAMPLE = TextKey.of("jsagents.command.example", "asks it that at once");
@@ -87,9 +101,19 @@ final class AgentCommand implements IShellCommand {
 
     @Override
     public ShellManual manual() {
-        return ShellManual.usage(Texts.USAGE.with(name())).says(Texts.ABOUT)
-                .option("--effort", Texts.EFFORT)
-                .option("request", Texts.REQUEST)
+        final ShellManual.Builder page = ShellManual.usage(Texts.USAGE.with(name())).says(Texts.ABOUT)
+                .option(AgentOptions.EFFORT + " low|medium|high|xhigh|max", Texts.EFFORT)
+                .option(AgentOptions.EDITS + ", " + AgentOptions.AUTO, Texts.MODE);
+        if (brand == Brand.BRENT) {
+            page.option(AgentOptions.PLAN, Texts.PLAN);
+        }
+        page.option(AgentOptions.GOAL, Texts.GOAL)
+                .option(AgentOptions.CONTINUE_SHORT + ", " + AgentOptions.CONTINUE, Texts.CONTINUE);
+        if (brand != Brand.GFT) {
+            page.option(AgentOptions.RESUME_SHORT + ", " + AgentOptions.RESUME, Texts.RESUME)
+                    .option(AgentOptions.PRINT_SHORT + ", " + AgentOptions.PRINT, Texts.PRINT);
+        }
+        return page.option("request", Texts.REQUEST)
                 .example(name() + " \"add a page that lists what was sold today\"", Texts.EXAMPLE).build();
     }
 
@@ -97,6 +121,11 @@ final class AgentCommand implements IShellCommand {
     public void run(final IShellCall call) {
         if (call.player().isEmpty()) {
             call.out().error(Texts.NEEDS_PLAYER.with(brand.terminal()));
+            return;
+        }
+        final String wrong = AgentOptions.wrong(brand, call.typed());
+        if (!wrong.isEmpty()) {
+            call.out().error(Texts.UNKNOWN.with(name(), wrong));
             return;
         }
         final StringBuilder request = new StringBuilder(unquoted(call.typed().strip()));

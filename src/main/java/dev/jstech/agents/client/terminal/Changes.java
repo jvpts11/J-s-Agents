@@ -36,6 +36,21 @@ final class Changes {
                 + (diff.removed() == 0 ? "" : " -" + diff.removed());
     }
 
+    /** The same in the fewest letters: {@code +12 -3}. */
+    static String count(final Diff diff) {
+        return (diff.added() == 0 ? "" : "+" + diff.added()) + (diff.removed() == 0 ? ""
+                : (diff.added() == 0 ? "-" : " -") + diff.removed());
+    }
+
+    /** Writes the first {@code most} of them, and how many more there are. */
+    static void write(final Scroll scroll, final Diff diff, final TerminalLook.Inks inks, final int most) {
+        diff.lines().stream().limit(most).forEach(line -> line(scroll, line, inks));
+        if (diff.lines().size() > most) {
+            scroll.line(new Scroll.Run("  " + AgentTexts.say(AgentTexts.MORE_LINES, diff.lines().size() - most),
+                    inks.dim()));
+        }
+    }
+
     /** Writes every one of them. */
     static void write(final Scroll scroll, final Diff diff, final TerminalLook.Inks inks) {
         diff.lines().forEach(line -> line(scroll, line, inks));

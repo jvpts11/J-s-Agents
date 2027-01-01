@@ -33,6 +33,9 @@ record Manners(String effort, int answer, boolean pictures, boolean thinks, bool
     private static final Pattern OF_EFFORT = Pattern.compile("effort|output_config|reasoning(?!_content)|think"
             + "|extra inputs|(unknown|unrecognized|unsupported|unexpected|invalid) (parameter|field|argument|name|key)");
     private static final Pattern OF_LENGTH = Pattern.compile("max_tokens|max_completion_tokens|maximum output");
+    /* What one says that counts the room for the answer among what is too long. */
+    private static final Pattern OF_ROOM = Pattern.compile("max_tokens|max_completion_tokens|in the completion"
+            + "|completion tokens|output tokens|maximum output");
     private static final Pattern OF_PICTURES = Pattern.compile("image|picture|vision|multimodal|multi-modal");
     private static final Pattern OF_TURNS = Pattern.compile("role.{0,40}after role|alternat|unexpected role");
     private static final Pattern OF_THOUGHTS = Pattern.compile("signature|redacted_thinking|thinking.{0,40}block"
@@ -57,10 +60,15 @@ record Manners(String effort, int answer, boolean pictures, boolean thinks, bool
      * @param last whether everything it might be about was tried, so the effort goes on a guess
      */
     Optional<Manners> after(final Refusal refused, final Question question, final boolean last) {
+        final String said = refused.words().toLowerCase(Locale.ROOT);
+        if (refused.failure().kind() == Failure.Kind.TOO_LONG && answer > LEAST_ANSWER && OF_ROOM.matcher(said).find()) {
+            // What is asked and the room kept for the answer are too long together: the answer is given less of it.
+            return Optional.of(new Manners(effort, Math.max(LEAST_ANSWER, answer / 2), pictures, thinks, turns,
+                    thoughts));
+        }
         if (refused.failure().kind() != Failure.Kind.REFUSED) {
             return Optional.empty();
         }
-        final String said = refused.words().toLowerCase(Locale.ROOT);
         final String about = refused.param().toLowerCase(Locale.ROOT);
         if (pictures && shows(question) && OF_PICTURES.matcher(said).find()) {
             return Optional.of(new Manners(effort, answer, false, thinks, turns, thoughts));

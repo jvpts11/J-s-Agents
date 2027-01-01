@@ -19,7 +19,9 @@ The windows run on a computer of the Standard or later with a desktop, on Frames
 
 A window opens on a greeting and three things to begin with: a click on one only writes it in the box, for you to finish or to send.
 
-Write in the box and press [[Enter]]; [[Shift]]+[[Enter]] begins a line. The plus sign beside the box attaches a file of the computer. While an answer comes in, the square stops it, and so does [[Esc]].
+Write in the box and press [[Enter]]; [[Shift]]+[[Enter]] begins a line. The plus sign beside the box attaches a file of the computer, a picture among them. [[Ctrl]]+[[V]] does the same with what you copied on the computer: files, or the screen, which [[Print Screen]] copies. A picture of your own machine can be dropped on the window. While an answer comes in, the square stops it, and so does [[Esc]].
+
+You need not wait for it to be done. What you write while it works waits its turn over the box: the agent reads the first between two steps, and the rest after that. The cross beside one lets go of it, and the up arrow brings the last back to be put another way. They stay there when you stop the agent, and [[Enter]] on an empty box has it go on with them.
 
 The model that answers is picked at the top, and under the models, how hard it tries ([](jsagents:trying_harder)). The line at the bottom left names the machine that serves the model, with a green light, or a red one when none does. A click there opens the providers' screen.
 
@@ -40,10 +42,10 @@ In Brent's and Orion's windows, point at the bar at the top right to see how man
 > [!PROBLEM] The agent is not set up yet, or can't reach its house's servers.
 > No provider answers for that model. The card says what is missing, and its button opens the providers' screen ([](jsagents:providers)).
 
-> [!PROBLEM] The conversation is longer than the real model takes.
-> Begin a new one with New chat. The old one stays in the list.
+> [!PROBLEM] This is more than it can take in.
+> The real model behind it takes less than the last message alone. Give it a shorter file, or set a real model with a longer window ([](jsagents:providers)).
 
-> [!PROBLEM] It took all the steps one question has.
-> It stopped in the middle of the work. Write "go on", or pick a larger model ([](jsagents:trying_harder)).
+> [!PROBLEM] It was going round in circles, and was stopped.
+> The same thing failed the same way again and again. Read its last words, which say what stands in the way, and tell it how to go round that.
 
-> [!SEE] jsagents:brent, jsagents:gft, jsagents:orion
+> [!SEE] jsagents:ways_of_working, jsagents:goals, jsagents:what_it_remembers

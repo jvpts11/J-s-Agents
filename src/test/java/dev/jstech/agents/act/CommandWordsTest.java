@@ -8,9 +8,12 @@
 package dev.jstech.agents.act;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 
 class CommandWordsTest {
@@ -49,5 +52,24 @@ class CommandWordsTest {
     @Test
     void of_takesTheFirstWordOfAnythingElse() {
         assertEquals(Set.of("dir", "sigma"), CommandWords.of("dir | sigma run a.sgs"));
+    }
+
+    @Test
+    void reachesOut_onlyToAMachineThatIsNoneOfOurs() {
+        final Predicate<String> ours = List.of("localhost", "shop-1")::contains;
+        assertFalse(CommandWords.reachesOut("curl -s http://localhost:8080/sales", ours));
+        assertFalse(CommandWords.reachesOut("scp me@shop-1:/a.txt .".replace(" .", ""), ours));
+        assertTrue(CommandWords.reachesOut("curl https://other.example.com/page?x=localhost", ours));
+        assertTrue(CommandWords.reachesOut("dir && curl http://localhost http://elsewhere.net", ours));
+        assertTrue(CommandWords.reachesOut("curl", ours), "one that names nobody may ask anybody");
+        assertFalse(CommandWords.reachesOut("dir", ours));
+    }
+
+    @Test
+    void builds_isBuildingAndLookingButNeverRunning() {
+        assertTrue(CommandWords.builds("sigma build Shop.sgs && dir"));
+        assertFalse(CommandWords.builds("sigma run Shop.sgs"));
+        assertFalse(CommandWords.builds("sigma build Shop.sgs > log.txt"));
+        assertEquals(List.of("Shop.sgs"), CommandWords.named("sgsc -o Shop.sgs http://a/b"));
     }
 }

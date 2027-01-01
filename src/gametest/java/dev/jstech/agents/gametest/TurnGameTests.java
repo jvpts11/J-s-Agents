@@ -14,14 +14,19 @@ import dev.jstech.agents.net.At;
 import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.net.TakeTurn;
 import dev.jstech.agents.net.TurnStands;
+import dev.jstech.agents.net.TurnsKept;
 import dev.jstech.agents.server.AgentsServer;
 import dev.jstech.agents.server.Serving;
 import dev.jstech.agents.yard.AgentsYard;
+import dev.jstech.agents.yard.Campus;
 import dev.jstech.agents.yard.Listener;
 import dev.jstech.agents.yard.YardSetup;
 import dev.jstech.computers.api.ai.ITokenLease;
 import dev.jstech.computers.api.ai.LanguageModels;
 import dev.jstech.computers.api.ai.LoadedLanguageModel;
+import dev.jstech.computers.neural.ModelTalks;
+import dev.jstech.computers.neural.NeuralState;
+import dev.jstech.computers.wan.WanRight;
 import dev.jstech.testkit.gametest.ScenarioBuilder;
 import java.util.ArrayList;
 import java.util.List;
@@ -120,6 +125,33 @@ public final class TurnGameTests {
                 .thenSucceed();
     }
 
+    /** The machine that answers keeps the thread of a conversation, as long as it is by now, until it is over. */
+    @GameTest(template = YardSetup.ARENA, timeoutTicks = LONG)
+    public static void turns_keepTheThreadOfTheirConversation(final GameTestHelper helper) {
+        final AgentsYard yard = AgentsYard.build(ScenarioBuilder.forGameTest(helper));
+        final Listener player = new Listener(helper, "agents-thread");
+        final UUID turn = UUID.randomUUID();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(yard.stands(), "the computer comes up on its network"))
+                .thenExecute(() -> yard.load(ODE))
+                .thenWaitUntil(() -> helper.assertTrue(yard.loaded(ODE) != null, "the model is loaded"))
+                .thenExecute(() -> {
+                    takes(player, yard, turn, ODE.id());
+                    told(helper, player, turn, TurnStands.GRANTED, 0);
+                    helper.assertTrue(thread(yard, turn).filter(talk -> talk.title().equals("A shop")
+                            && talk.tokens() == 1_000L).isPresent(), "it takes its room: " + thread(yard, turn));
+                    server().kept(player.id(), List.of(new TurnsKept.Turn(turn, 2_500L)));
+                    helper.assertTrue(thread(yard, turn).filter(talk -> talk.tokens() == 2_500L).isPresent(),
+                            "and more as it grows: " + thread(yard, turn));
+                    server().kept(player.id(), List.of());
+                    helper.assertTrue(thread(yard, turn).isPresent(), "an answer over, the talk is not");
+                    server().turns().over(yard.open(), turn);
+                    helper.assertTrue(thread(yard, turn).isEmpty(), "until it is forgotten");
+                    player.close();
+                })
+                .thenSucceed();
+    }
+
     /** A model as a chest holds it, with a window no desk has memory for, loads on one and remembers less there. */
     @GameTest(template = YardSetup.ARENA, timeoutTicks = LONG)
     public static void model_foundInAChestLoadsOnADesk(final GameTestHelper helper) {
@@ -173,8 +205,44 @@ public final class TurnGameTests {
                 .thenSucceed();
     }
 
+    /** A model of a federated network that lets this one call it answers here too, and it is said whose it is. */
+    @GameTest(template = YardSetup.CAMPUS, timeoutTicks = LONG)
+    public static void turns_areTakenOnAFederatedNetworkThatLetsThem(final GameTestHelper helper) {
+        final Campus campus = Campus.build(ScenarioBuilder.forGameTest(helper));
+        final Listener player = new Listener(helper, "agents-far");
+        final UUID before = UUID.randomUUID();
+        final UUID turn = UUID.randomUUID();
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(campus.stands(), "the two networks come up and federate"))
+                .thenExecute(() -> campus.there().load(ODE))
+                .thenWaitUntil(() -> helper.assertTrue(campus.there().loaded(ODE) != null, "the model is loaded there"))
+                .thenExecute(() -> {
+                    takes(player, campus.here(), before, ODE.id());
+                    told(helper, player, before, TurnStands.NOT_SERVED, 0);
+                    campus.lets(WanRight.CALL, true);
+                })
+                .thenWaitUntil(() -> {
+                    server().tellStanding(player.player(), campus.here().open());
+                    final List<Standing.Served> served = player.must(Standing.class).served();
+                    helper.assertTrue(served.size() == 1 && served.getFirst().network()
+                            .equals(campus.far().orElseThrow().name()) && served.getFirst().model().equals(ODE.id()),
+                            "the model of the other network, by its name: " + served);
+                })
+                .thenExecute(() -> {
+                    takes(player, campus.here(), turn, ODE.id());
+                    told(helper, player, turn, TurnStands.GRANTED, 0);
+                    player.close();
+                })
+                .thenSucceed();
+    }
+
     private static void takes(final Listener player, final AgentsYard yard, final UUID turn, final String model) {
-        server().turns().take(player.player(), yard.open(), new TakeTurn(At.of(yard.open()), turn, model));
+        server().turns().take(player.player(), yard.open(), new TakeTurn(At.of(yard.open()), turn, model, turn,
+                "A shop", 1_000L));
+    }
+
+    private static Optional<ModelTalks.Talk> thread(final AgentsYard yard, final UUID talk) {
+        return yard.open().node().flatMap(node -> NeuralState.of(yard.level().getServer()).talks().find(node, talk));
     }
 
     private static AgentsServer server() {

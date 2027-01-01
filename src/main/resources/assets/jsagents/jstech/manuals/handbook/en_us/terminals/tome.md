@@ -7,7 +7,14 @@ icon: minecraft:ender_pearl
 
 ClosedAI's agent for the terminal does one thing and goes: `tome "say how long an order will take"`. Put what you want in quotes. It shows what it would change, and you type y for yes, n for no, or a to stop asking about edits. Then it does it, and leaves what it did on the terminal as any command does. Install it by the name tome ([](jsagents:chatting)).
 
-It answers with the model picked last in GFT's window. Before the request, `--effort high` has it try harder ([](jsagents:trying_harder)). The other two take it as well.
+It answers with the model picked last in GFT's window. What stands before the request says how it is to work:
+
+- `--auto` has it go on by itself, and `--edits` change files without asking ([](jsagents:ways_of_working));
+- `--goal` takes the request as a goal ([](jsagents:goals));
+- `-c` goes on with the last conversation of the folder;
+- `--effort high` has it try harder ([](jsagents:trying_harder)).
+
+It writes a line for each thing it does, with how long it took, and one at the end with what it all came to.
 
 It makes pictures too, kept in Pictures at once, since a terminal shows none.
 

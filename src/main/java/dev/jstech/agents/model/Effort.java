@@ -47,6 +47,12 @@ public enum Effort {
         return compareTo(most) <= 0 ? this : most;
     }
 
+    /** The one {@code steps} below it, or the lowest there is. */
+    public Effort lower(final int steps) {
+        final List<Effort> all = upTo(this);
+        return all.get(Math.max(0, all.size() - 1 - Math.max(0, steps)));
+    }
+
     /** The ones from the lowest up to that one. */
     public static List<Effort> upTo(final Effort most) {
         return Arrays.stream(values()).filter(each -> each.compareTo(most) <= 0).toList();

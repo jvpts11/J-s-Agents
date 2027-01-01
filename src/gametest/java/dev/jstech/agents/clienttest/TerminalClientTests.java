@@ -39,6 +39,7 @@ public final class TerminalClientTests {
                         "Brent Code to open", () -> String.valueOf(Opened.code()))
                 .shot("brent-code-open")
                 .then(() -> test.key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT))
+                .then(() -> test.key(GLFW.GLFW_KEY_TAB, GLFW.GLFW_MOD_SHIFT))
                 .then(() -> test.assertTrue(run().planning(), "shift and tab turn plan mode on"))
                 .then(() -> test.type("make a program that says the shop is open"))
                 .shot("brent-code-typed")

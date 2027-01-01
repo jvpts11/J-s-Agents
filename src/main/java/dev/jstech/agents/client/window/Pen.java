@@ -328,7 +328,7 @@ final class Pen {
     }
 
     /* The game only fades downwards, so a fade to the right is that, lying on its side. */
-    private void across(final int x, final int y, final int w, final int h, final int from, final int to) {
+    void across(final int x, final int y, final int w, final int h, final int from, final int to) {
         graphics.pose().pushPose();
         graphics.pose().translate(x, y + h, 0.0F);
         graphics.pose().mulPose(Axis.ZP.rotationDegrees(-90.0F));
@@ -336,9 +336,11 @@ final class Pen {
         graphics.pose().popPose();
     }
 
+    /* Words cut off at their middle are not there to be found: a click at that middle meets what cuts them off. */
     private void see(final String text, final int x, final int y, final int width) {
-        if (y + LINE > top && y < bottom) {
-            written.add(new Written(text, x + width / 2, y + LINE / 2));
+        final int middle = y + LINE / 2;
+        if (middle >= top && middle < bottom) {
+            written.add(new Written(text, x + width / 2, middle));
         }
     }
 

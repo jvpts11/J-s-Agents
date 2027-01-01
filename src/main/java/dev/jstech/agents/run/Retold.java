@@ -13,6 +13,7 @@ import dev.jstech.agents.act.Tools;
 import dev.jstech.agents.talk.Message;
 import dev.jstech.agents.talk.Piece;
 import dev.jstech.agents.talk.Role;
+import dev.jstech.agents.talk.TalkJson;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -36,13 +37,18 @@ final class Retold {
 
     static List<Entry> of(final List<Message> messages) {
         final List<Entry> out = new ArrayList<>();
+        boolean goesOn = false;
         for (int at = 0; at < messages.size(); at++) {
             final Message message = messages.get(at);
             if (message.role() == Role.PLAYER) {
-                said(message, out);
+                final boolean cut = message.aside() && message.words().equals(AgentRun.GO_ON);
+                goesOn = cut;
+                if (!cut) {
+                    said(message, out);
+                }
             } else {
                 // What came of an action stands in the message right after it, and nowhere else.
-                agent(message, at + 1 < messages.size() ? came(messages.get(at + 1)) : Map.of(), out);
+                agent(message, at + 1 < messages.size() ? came(messages.get(at + 1)) : Map.of(), goesOn, out);
             }
         }
         return out;
@@ -78,12 +84,23 @@ final class Retold {
     }
 
     private static void said(final Message message, final List<Entry> to) {
+        final int times = Memory.times(message);
+        if (times > 0) {
+            pressed(message, times, to);
+            return;
+        }
         final List<String> words = new ArrayList<>();
         final List<String> attached = new ArrayList<>();
         for (final Piece piece : message.pieces()) {
             if (piece instanceof Piece.Words some) {
                 if (some.from().startsWith(FILE)) {
                     attached.add(Paths.name(some.from().substring(FILE.length())));
+                } else if (some.from().equals(TalkJson.PICTURE)) {
+                    // Of a picture only the name is kept; one the agent looked at was no part of what they said.
+                    final String name = some.text().replaceAll("^\\[picture: |]$", "");
+                    if (Piece.Picture.isGiven(name)) {
+                        attached.add(Paths.name(name));
+                    }
                 } else if (some.from().isEmpty() && !AgentRun.isNote(some.text()) && !some.text().equals(BEFORE)) {
                     words.add(some.text());
                 }
@@ -102,6 +119,15 @@ final class Retold {
         }
     }
 
+    /* What it was pressed into; what the player said before is known to the agent, and shown no more. */
+    private static void pressed(final Message message, final int times, final List<Entry> to) {
+        final Entry.Compacted one = new Entry.Compacted(times);
+        message.pieces().stream().filter(Piece.Words.class::isInstance).map(Piece.Words.class::cast)
+                .filter(words -> words.from().equals(Memory.NOTES)).findFirst()
+                .ifPresent(words -> one.over(words.text()));
+        to.add(one);
+    }
+
     private static void helps(final Entry.Helper one, final Entry.Did.State state, final List<Entry.Helper> helpers,
                               final List<Entry> to) {
         one.over(state);
@@ -111,11 +137,21 @@ final class Retold {
         helpers.add(one);
     }
 
-    private static void agent(final Message message, final Map<String, Piece.Came> came, final List<Entry> to) {
+    /* @param joined whether it goes on in the middle of what the agent said last */
+    private static void agent(final Message message, final Map<String, Piece.Came> came, final boolean joined,
+                              final List<Entry> to) {
+        boolean goesOn = joined;
         final List<Entry.Helper> helpers = new ArrayList<>();
         for (final Piece piece : message.pieces()) {
             switch (piece) {
-                case Piece.Words words -> to.add(new Entry.Wrote(words.text()));
+                case Piece.Words words -> {
+                    if (goesOn && !to.isEmpty() && to.getLast() instanceof Entry.Wrote half) {
+                        half.more(words.text());
+                    } else {
+                        to.add(new Entry.Wrote(words.text()));
+                    }
+                    goesOn = false;
+                }
                 case Piece.Asks asks -> {
                     final Piece.Came what = came.get(asks.id());
                     final boolean ok = what != null && !what.failed();

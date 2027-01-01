@@ -10,6 +10,7 @@ package dev.jstech.agents.client.window;
 import dev.jstech.agents.act.Paths;
 import dev.jstech.agents.client.AgentTexts;
 import dev.jstech.agents.client.DutyTexts;
+import dev.jstech.agents.client.WorkTexts;
 import dev.jstech.agents.client.link.AgentSession;
 import dev.jstech.agents.client.link.ChatShelf;
 import dev.jstech.agents.model.Brand;
@@ -97,6 +98,9 @@ final class Composer {
         if (page == Page.IMAGES) {
             return AgentTexts.say(AgentTexts.DESCRIBE);
         }
+        if (brand == Brand.BRENT && session.run().busy()) {
+            return AgentTexts.say(WorkTexts.SAY_MORE);
+        }
         return AgentTexts.say(switch (brand) {
             case BRENT -> session.entries().isEmpty() ? AgentTexts.HELP : AgentTexts.REPLY;
             case GFT -> AgentTexts.MESSAGE;
@@ -104,28 +108,36 @@ final class Composer {
         }, brand.shown());
     }
 
-    private void attach(final Pen pen, final WindowLook.Colours c, final int x, final int y) {
+    private void plus(final Pen pen, final WindowLook.Colours c, final int x, final int y, final Runnable then) {
         final boolean on = pen.over(x - 4, y - 3, 15, 13);
         Icon.PLUS.draw(pen, x, y, on ? c.accent() : c.dim(), c.dim());
-        pen.spot(x - 4, y - 3, 15, 13, window::pick);
+        pen.spot(x - 4, y - 3, 15, 13, then);
     }
 
-    /* Brent works in a folder, and says which. */
+    /* Brent says how much it does before it asks, which a click changes, and in which folder it works. */
     private void place(final Pen pen, final WindowLook.Colours c, final int x, final int y, final int w) {
-        attach(pen, c, x + 9, y + 3);
+        plus(pen, c, x + 9, y + 3, window::pick);
+        final WorkMenu.Look look = WorkMenu.now(session);
+        final int chip = pen.width(look.name()) + 22;
+        pen.fill(x + 22, y, chip, 13, look.ground());
+        pen.fill(x + 22, y, 2, 13, look.bar());
+        pen.words(look.name(), x + 30, y + 3, look.ink());
+        Icon.DOWN.draw(pen, x + 22 + chip - 9, y + 5, look.ink(), look.ink());
+        pen.spot(x + 22, y, chip, 13, window::ways);
+        final int left = x + 26 + chip;
         final String folder = session.folder();
         final String name = session.project().map(ChatShelf.Project::name).orElseGet(() -> folder.isEmpty() ? "/"
                 : Paths.name(folder).isEmpty() ? folder : Paths.name(folder));
-        final String shown = pen.cut(name, w / 3);
-        pen.fill(x + 22, y, pen.width(shown) + 18, 13, c.side());
-        Icon.FOLDER.draw(pen, x + 25, y + 3, c.accentLow(), c.iconFill());
-        pen.words(shown, x + 37, y + 3, c.soft());
+        final String shown = pen.cut(name, w / 4);
+        pen.fill(left, y, pen.width(shown) + 18, 13, c.side());
+        Icon.FOLDER.draw(pen, left + 3, y + 3, c.accentLow(), c.iconFill());
+        pen.words(shown, left + 15, y + 3, c.soft());
     }
 
     private void tools(final Pen pen, final WindowLook.Colours c, final int x, final int y, final Page page) {
         pen.box(x + 6, y - 1, 15, 14, pen.over(x + 6, y - 1, 15, 14) ? c.sel() : c.tint(), c.fieldEdge());
         Icon.PLUS.draw(pen, x + 10, y + 3, c.ink(), c.ink());
-        pen.spot(x + 6, y - 1, 15, 14, window::pick);
+        pen.spot(x + 6, y - 1, 15, 14, window::ways);
         final boolean pictures = page == Page.IMAGES;
         pen.box(x + 24, y - 1, 15, 14, pictures ? c.accent() : pen.over(x + 24, y - 1, 15, 14) ? c.sel() : c.tint(),
                 c.fieldEdge());
@@ -136,7 +148,7 @@ final class Composer {
 
     /* Orion sees the screen while the switch is on. */
     private void share(final Pen pen, final WindowLook.Colours c, final int x, final int y) {
-        attach(pen, c, x + 9, y + 3);
+        plus(pen, c, x + 9, y + 3, window::ways);
         final boolean on = session.sharing();
         final String words = AgentTexts.say(AgentTexts.SHARE);
         final int wide = pen.width(words) + 42;
@@ -164,11 +176,12 @@ final class Composer {
             pen.fill(x, y, 15, 14, pen.over(x, y, 15, 14) ? c.accentLow() : c.accent());
             pen.fill(x, y + 13, 15, 1, c.accentLow());
         }
-        final Icon icon = busy ? Icon.STOP : Icon.UP;
+        // With something written, what it sends waits its turn; with nothing, it stops what goes on.
+        final Icon icon = busy && !ready() ? Icon.STOP : Icon.UP;
         final int ink = lit ? c.onAccent() : c.field();
         icon.draw(pen, x + 7 - icon.width() / 2, y + 7 - icon.height() / 2, ink, ink);
         pen.spot(x, y, 15, 14, () -> {
-            if (session.busy()) {
+            if (session.busy() && !ready()) {
                 session.stop();
             } else {
                 window.send();

@@ -147,11 +147,11 @@ final class DutyLog {
                 .toString();
     }
 
-    /* The day and the hour of the world, as its clocks have them. */
+    /* The day and the hour of the world, as its clocks have them: a new world is on day 0. */
     private static String time(final MinecraftServer server) {
         final long ticks = server.overworld().getDayTime();
-        final long of = ticks % DAY;
-        return String.format(Locale.ROOT, "day %d, %02d:%02d", ticks / DAY + 1L, (of / HOUR + DAWN) % HOURS,
+        final long of = Math.floorMod(ticks, DAY);
+        return String.format(Locale.ROOT, "day %d, %02d:%02d", Math.floorDiv(ticks, DAY), (of / HOUR + DAWN) % HOURS,
                 of % HOUR * MINUTES / HOUR);
     }
 }

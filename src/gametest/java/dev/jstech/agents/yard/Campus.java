@@ -28,6 +28,7 @@ import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
@@ -50,6 +51,7 @@ public record Campus(AgentsYard here, BlockPos second, AgentsYard there, WanGate
     private static final BlockPos GATEWAY = new BlockPos(4, 2, 1);
     private static final BlockPos FAR_GATEWAY = new BlockPos(4, 2, 7);
     /* The ports the line joins, counted from 1, by where they are on the backs of the two gateways. */
+    private static final ResourceLocation DEBIAN = ResourceLocation.fromNamespaceAndPath("jsc", "debian");
     private static final int PORT = 1;
     private static final int FAR_PORT = 4;
     private static final List<BlockPos> LINE = List.of(new BlockPos(2, 2, 3), new BlockPos(2, 2, 4),
@@ -111,6 +113,8 @@ public record Campus(AgentsYard here, BlockPos second, AgentsYard there, WanGate
         rack.getServers().setStackInSlot(0, server());
         rack.insertDrive(0, new ItemStack(ComputingModule.disk(StorageTier.NVME, DiskSize.TB_1)));
         rack.insertDrive(0, new ItemStack(ComputingModule.disk(StorageTier.NVME, DiskSize.TB_1)));
+        // A server with no system keeps nothing.
+        AgentsYard.installed(rack.unitHost(0).installOs(DEBIAN), DEBIAN);
         return rack;
     }
 

@@ -52,8 +52,8 @@ class PermissionsTest {
         assertTrue(permissions.asks(new Act.RunCommand("dir; rm -rf /")));
         assertTrue(permissions.asks(new Act.RunCommand("dir && rm x")));
         assertTrue(permissions.asks(new Act.RunCommand("rm x")));
-        // What builds and runs what it wrote itself is asked about each time.
-        assertFalse(Permissions.canBeForGood(new Act.RunCommand("sigma build --check")));
+        // Leave for what builds may be given too, and lasts no longer than the conversation.
+        assertTrue(Permissions.canBeForGood(new Act.RunCommand("sigma build --check")));
     }
 
     @Test
@@ -130,6 +130,56 @@ class PermissionsTest {
     }
 
     @Test
+    void mode_editsChangesFilesAndNothingElse() {
+        permissions.mode(Mode.EDITS);
+        assertFalse(permissions.asks(new Act.WriteFile("/home/player/shop/a.txt", "")));
+        assertTrue(permissions.asks(new Act.DeleteFile("/home/player/shop/a.txt")));
+        assertTrue(permissions.asks(new Act.RunCommand("sigma run Shop.sgs")));
+        assertTrue(permissions.asks(new Act.WriteFile("/etc/hosts", "")));
+        permissions.mode(Mode.ASK);
+        assertTrue(permissions.asks(new Act.WriteFile("/home/player/shop/a.txt", "")));
+    }
+
+    @Test
+    void mode_autoAsksAboutNothing() {
+        permissions.mode(Mode.AUTO);
+        for (final boolean readAStranger : new boolean[] {false, true}) {
+            permissions.wary(readAStranger);
+            for (final Act act : List.of(new Act.WriteFile("/home/player/a.txt", ""),
+                    new Act.DeleteFile("/home/player/a"), new Act.RunCommand("sigma run Shop.sgs && rm old.txt"),
+                    new Act.RunCommand("iql CRAFT 64 torch"), new Act.RunCommand("iql QUERY items"),
+                    new Act.RunCommand("iql SEND 64 dirt TO NETWORK 'B'"), new Act.ReadFile("/home/player/b", 0, 0),
+                    new Act.WriteFile("/etc/hosts", ""), new Act.DeleteFile("C:/Frames/a"),
+                    new Act.RunCommand("ssh keeper ls"), new Act.RunCommand("sudo rm a.txt"),
+                    new Act.PresentPlan(List.of("a step")), new Act.Retire("keeper"))) {
+                assertFalse(permissions.asks(act), act.toString());
+            }
+        }
+    }
+
+    @Test
+    void mode_planLetsALookThroughAndNoMore() {
+        permissions.mode(Mode.PLAN);
+        assertFalse(permissions.asks(new Act.RunCommand("ls -l && cat Shop.sgs")));
+        assertTrue(permissions.asks(new Act.RunCommand("cat /home/player/diary.txt")));
+        assertTrue(permissions.asks(new Act.RunCommand("find . -delete")));
+    }
+
+    @Test
+    void wary_letsWhatStaysInItsFolderGoOnForAPlayerWhoLetIt() {
+        permissions.mode(Mode.EDITS);
+        permissions.commands(List.of("sigma"));
+        permissions.wary(true);
+        assertFalse(permissions.asks(new Act.WriteFile("/home/player/shop/a.txt", "")));
+        assertFalse(permissions.asks(new Act.RunCommand("sigma build Shop.sgs")));
+        assertTrue(permissions.asks(new Act.RunCommand("sigma run Shop.sgs")));
+        assertTrue(permissions.asks(new Act.WriteFile("/home/player/a.txt", "")));
+        assertTrue(permissions.asks(new Act.RunCommand("iql SEND 64 dirt TO NETWORK 'B'")));
+        permissions.wary(false);
+        assertFalse(permissions.asks(new Act.RunCommand("sigma run Shop.sgs")));
+    }
+
+    @Test
     void known_runsNoFileNamedAsACommandIs() {
         final Permissions leave = new Permissions("");
         leave.commands(List.of("ls"));
@@ -137,6 +187,30 @@ class PermissionsTest {
         assertTrue(leave.asks(new Act.RunCommand("ls")), "on a system without it, ls is whatever ls.bat holds");
         leave.known(List.of("ls"));
         assertFalse(leave.asks(new Act.RunCommand("ls")));
+    }
+
+    @Test
+    void asks_everyTimeAboutACommandThatIsGivenLinesToRead() {
+        permissions.forGood(new Act.RunCommand("cat"));
+        final Act.RunCommand fed = new Act.RunCommand("cat", List.of("anything"), false);
+
+        assertFalse(permissions.asks(new Act.RunCommand("cat")));
+        assertTrue(permissions.asks(fed), "the lines may be commands of another shell");
+        assertFalse(Permissions.canBeForGood(fed));
+        permissions.forGood(fed);
+        assertTrue(permissions.asks(fed));
+        permissions.mode(Mode.AUTO);
+        assertFalse(permissions.asks(fed));
+    }
+
+    @Test
+    void asks_ofAWindowAsOfTheScreenAndNothingOfACommandLetRunAlready() {
+        assertTrue(permissions.asks(new Act.SeeWindow("Doom")));
+        assertFalse(permissions.asks(new Act.SeeWindow("")));
+        assertFalse(permissions.asks(new Act.CheckRun(3, 60, "", true)));
+        permissions.forGood(new Act.SeeWindow("Doom"));
+        assertFalse(permissions.asks(new Act.SeeWindow("Doom")));
+        assertFalse(permissions.asks(new Act.SeeScreen()));
     }
 
     @Test

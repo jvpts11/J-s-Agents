@@ -14,7 +14,9 @@ import dev.jstech.agents.net.TakeTurn;
 import dev.jstech.agents.net.TurnStands;
 import dev.jstech.agents.net.TurnsKept;
 import dev.jstech.computers.api.ai.ITokenLease;
+import dev.jstech.computers.api.ai.LanguageModels;
 import dev.jstech.computers.api.ai.LoadedLanguageModel;
+import dev.jstech.computers.api.ai.ModelConversation;
 import dev.jstech.computers.api.machine.Computers;
 import dev.jstech.computers.api.machine.IComputer;
 import dev.jstech.computers.api.network.INetwork;
@@ -70,19 +72,26 @@ public final class TurnDesk {
         private final ServerLevel level;
         private final At computer;
         private final AgentModel model;
+        private final UUID talk;
+        private final String title;
         private final String holder;
+        /* How long its conversation is, as the player's game last said. */
+        private long tokens;
         private long heard = AgentsServer.clock();
         private long granted;
         private int told = -1;
         @Nullable
         private ITokenLease lease;
 
-        Turn(final ServerPlayer player, final IComputer computer, final AgentModel model) {
+        Turn(final ServerPlayer player, final IComputer computer, final AgentModel model, final TakeTurn asked) {
             this.player = player.getUUID();
             this.level = computer.level();
             this.computer = At.of(computer);
             this.model = model;
-            this.holder = player.getGameProfile().getName() + ", " + model.brand().shown();
+            this.talk = asked.talk();
+            this.title = asked.title().isBlank() ? model.brand().shown() : asked.title();
+            this.tokens = asked.tokens();
+            this.holder = player.getGameProfile().getName();
         }
 
         /* The network of the computer it was asked for on, whichever one its rack's screen shows by now. */
@@ -106,7 +115,7 @@ public final class TurnDesk {
             PacketDistributor.sendToPlayer(player, new TurnStands(asked.turn(), TurnStands.NOT_SERVED, 0));
             return;
         }
-        turns.put(asked.turn(), new Turn(player, computer, found.get()));
+        turns.put(asked.turn(), new Turn(player, computer, found.get(), asked));
         look();
     }
 
@@ -143,14 +152,26 @@ public final class TurnDesk {
         }
     }
 
-    void kept(final UUID player, final Collection<UUID> needed) {
+    /** Gives back the room that conversation takes on whatever machine keeps the thread of it. */
+    public void over(final IComputer computer, final UUID talk) {
+        Networks.of(computer).ifPresent(network -> LanguageModels.forget(network, talk));
+    }
+
+    void kept(final UUID player, final Collection<TurnsKept.Turn> needed) {
+        final Map<UUID, Long> lengths = new HashMap<>();
+        needed.forEach(each -> lengths.put(each.id(), each.tokens()));
         final boolean freed = turns.entrySet().removeIf(each -> {
             final Turn turn = each.getValue();
             if (!turn.player.equals(player)) {
                 return false;
             }
             turn.heard = AgentsServer.clock();
-            if (needed.contains(each.getKey())) {
+            if (lengths.containsKey(each.getKey())) {
+                // What it takes of the machine's cards grows as the answer is written.
+                turn.tokens = Math.max(0L, lengths.get(each.getKey()));
+                if (turn.lease != null) {
+                    turn.lease.reaches(turn.tokens);
+                }
                 return false;
             }
             letGo(turn);
@@ -243,7 +264,8 @@ public final class TurnDesk {
     }
 
     private static boolean hold(final Turn turn, final List<LoadedLanguageModel> serving) {
-        turn.lease = Serving.hold(serving, turn.holder).orElse(null);
+        turn.lease = Serving.hold(serving, new ModelConversation(turn.talk, turn.title, turn.holder, turn.tokens))
+                .orElse(null);
         turn.granted = AgentsServer.clock();
         return turn.lease != null;
     }

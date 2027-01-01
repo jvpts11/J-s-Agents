@@ -77,7 +77,7 @@ public final class RelayGameTests {
                 .thenExecute(() -> {
                     server().tellStanding(player.player(), yard.open());
                     final Standing standing = player.must(Standing.class);
-                    helper.assertTrue(standing.served().getFirst().keyed() && standing.questions()
+                    helper.assertTrue(standing.served().getFirst().keyed() && standing.rules().questions()
                             == ProviderBook.QUESTIONS_AN_HOUR, "the server says it can answer: " + standing);
                     helper.assertTrue(standing.programs().contains("files") && standing.programs().size()
                             == yard.open().programs().size(), "and which programs are there: " + standing.programs());
@@ -98,8 +98,38 @@ public final class RelayGameTests {
                     helper.assertTrue(!player.everything().toString().contains(KEY)
                             && !over.text().contains(KEY), "which nobody was told");
                     server().tellStanding(player.player(), yard.open());
-                    helper.assertTrue(player.must(Standing.class).questions()
+                    helper.assertTrue(player.must(Standing.class).rules().questions()
                             == ProviderBook.QUESTIONS_AN_HOUR - 1, "and the question was counted");
+                    over(player, fake);
+                })
+                .thenSucceed();
+    }
+
+    /** What a tool is given is seen as it is written, and apart from the agent's own words. */
+    @GameTest(template = YardSetup.ARENA, timeoutTicks = LONG, batch = "jsagents_relay_writes")
+    public static void relay_showsAFileAsItIsWritten(final GameTestHelper helper) {
+        final String input = "{\"path\":\"a.txt\",\"content\":\"one, two and three\"}";
+        final FakeProvider fake = new FakeProvider().asks("I write it.", new FakeProvider.Act("write_file", input));
+        final AgentsYard yard = AgentsYard.build(ScenarioBuilder.forGameTest(helper));
+        final Listener player = new Listener(helper, "agents-writes");
+        provider(new Provider(WireFormat.OPENAI, fake.url(), KEY, "real-model", ""));
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(yard.stands(), "the computer comes up on its network"))
+                .thenExecute(() -> yard.load(ODE))
+                .thenWaitUntil(() -> helper.assertTrue(yard.loaded(ODE) != null, "the model is loaded"))
+                .thenExecute(() -> ask(yard, player, UUID.randomUUID(), "Write it.", 1))
+                .thenWaitUntil(() -> {
+                    aMoment();
+                    helper.assertTrue(player.last(RelayOver.class).isPresent(), "the answer is over");
+                })
+                .thenExecute(() -> {
+                    final List<RelayWords> all = player.all(RelayWords.class);
+                    helper.assertTrue(all.stream().filter(each -> each.tool().isEmpty()).map(RelayWords::words)
+                            .collect(Collectors.joining()).equals("I write it."), "its words by themselves: " + all);
+                    final List<RelayWords> file = all.stream().filter(each -> !each.tool().isEmpty()).toList();
+                    helper.assertTrue(file.getFirst().words().isEmpty() && file.stream()
+                            .allMatch(each -> each.tool().equals("write_file")) && file.stream().map(RelayWords::words)
+                            .collect(Collectors.joining()).equals(input), "and the file as it grows: " + file);
                     over(player, fake);
                 })
                 .thenSucceed();
@@ -206,7 +236,8 @@ public final class RelayGameTests {
     /* Takes a turn and sends the question over in that many parts, as the player's game does a long one. */
     private static void ask(final AgentsYard yard, final Listener player, final UUID turn, final UUID about,
                             final String words, final int parts) {
-        server().turns().take(player.player(), yard.open(), new TakeTurn(At.of(yard.open()), turn, ODE.id()));
+        server().turns().take(player.player(), yard.open(), new TakeTurn(At.of(yard.open()), turn, ODE.id(),
+                about, words, 100L));
         final byte[] whole = TalkJson.write(new Question("You are a test.", List.of(Message.said(words)), List.of(),
                 100, Effort.MEDIUM)).getBytes(StandardCharsets.UTF_8);
         for (int part = 0; part < parts; part++) {

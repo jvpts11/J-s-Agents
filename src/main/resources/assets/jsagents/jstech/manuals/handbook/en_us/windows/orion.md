@@ -17,7 +17,7 @@ Without sharing, Orion can still ask to look, once, and you say yes or no.
 
 ## How much it holds
 
-The bar at the top right says how much of the context window the conversation takes. When it is full the oldest goes, and Orion will ask you, politely, what you were talking about.
+The bar at the top right says how much of the context window the conversation takes. When it is full the conversation is compacted, and a strip over it says how often its sky was folded ([](jsagents:what_it_remembers)).
 
 ## If something goes wrong
 

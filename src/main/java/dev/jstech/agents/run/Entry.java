@@ -10,10 +10,12 @@ package dev.jstech.agents.run;
 import dev.jstech.agents.act.Act;
 import dev.jstech.agents.act.Diff;
 import dev.jstech.agents.act.Drawing;
+import dev.jstech.agents.model.Budget;
 import dev.jstech.agents.provider.Failure;
 import dev.jstech.agents.talk.Piece;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import org.jetbrains.annotations.Nullable;
 
 /** One thing a conversation shows, as it stands now: what is still going on in it changes as it goes. */
@@ -80,8 +82,12 @@ public abstract sealed class Entry {
         private long lines;
         private long filled;
         private List<String> last = List.of();
+        private long beganAt;
+        private long took = NEVER;
 
         private static final int LAST = 12;
+        private static final long NEVER = -1L;
+        private static final long MILLION = 1_000_000L;
 
         /** How far it got. */
         public enum State {
@@ -91,7 +97,9 @@ public abstract sealed class Entry {
             DONE,
             FAILED,
             /** The player said no. */
-            DENIED
+            DENIED,
+            /** The player is still planning: it was not done, and nobody said it may not be done later. */
+            NOT_NOW
         }
 
         Did(final Act act, final State state) {
@@ -100,6 +108,9 @@ public abstract sealed class Entry {
         }
 
         void now(final State fresh) {
+            if (fresh == State.RUNNING) {
+                beganAt = System.nanoTime();
+            }
             state = fresh;
         }
 
@@ -108,6 +119,9 @@ public abstract sealed class Entry {
         }
 
         void came(final State fresh, final String what) {
+            if (state == State.RUNNING && fresh != State.RUNNING) {
+                took = System.nanoTime() - beganAt;
+            }
             state = fresh;
             outcome = what;
             lines = what.lines().count();
@@ -141,6 +155,11 @@ public abstract sealed class Entry {
         /** The last of them, no more than {@code most}: of a command they are the ones that say how it went. */
         public List<String> last(final int most) {
             return last.subList(Math.max(0, last.size() - most), last.size());
+        }
+
+        /** How long it took, in milliseconds; empty while it goes on, and in a conversation read from the disk. */
+        public OptionalLong took() {
+            return took == NEVER ? OptionalLong.empty() : OptionalLong.of(took / MILLION);
         }
 
         /** What it changes in its file; none for what changes no file, and in a conversation read from the disk. */
@@ -204,7 +223,9 @@ public abstract sealed class Entry {
             /** Another agent of the computer. */
             AGENT,
             /** Whoever looks over what it did; it has no name nor task of its own to show. */
-            REVIEW
+            REVIEW,
+            /** Whoever looks whether a goal is reached; it has none either. */
+            CHECK
         }
 
         Helper(final Kind kind, final String name, final String task) {
@@ -265,6 +286,151 @@ public abstract sealed class Entry {
         }
     }
 
+    /** The conversation was pressed into the agent's memory, or is being. */
+    public static final class Compacted extends Entry {
+
+        private final int times;
+        private final int messages;
+        private final long before;
+        @Nullable
+        private final Budget was;
+        private final int expected;
+        private final StringBuilder notes = new StringBuilder();
+        private boolean over;
+        private long after;
+        @Nullable
+        private Budget now;
+
+        private static final int LETTERS = 4;
+
+        /** @param before how many tokens of its own the agent held until then */
+        Compacted(final int times, final int messages, final long before, final Budget was) {
+            this.times = times;
+            this.messages = messages;
+            this.before = before;
+            this.was = was;
+            this.expected = Math.max(1, was.memory() * LETTERS / 2);
+        }
+
+        /** One of a conversation read from a disk, of which only the notes are known. */
+        Compacted(final int times) {
+            this.times = times;
+            this.messages = 0;
+            this.before = 0L;
+            this.was = null;
+            this.expected = 1;
+        }
+
+        void more(final String some) {
+            notes.append(some);
+        }
+
+        void over(final String whole) {
+            notes.setLength(0);
+            notes.append(whole.strip());
+            over = true;
+        }
+
+        void over(final String whole, final long left, final Budget fresh) {
+            over(whole);
+            after = left;
+            now = fresh;
+        }
+
+        /** How many times it was done by now, this one among them. */
+        public int times() {
+            return times;
+        }
+
+        /** Out of how many messages; 0 where that is not known any more. */
+        public int messages() {
+            return messages;
+        }
+
+        /** How far it is, from 0 to 1: a guess until it is over, for nobody knows how long the notes will be. */
+        public double done() {
+            return over ? 1.0 : Math.min(0.97, notes.length() / (double) expected);
+        }
+
+        /** Whether it is over. */
+        public boolean isOver() {
+            return over;
+        }
+
+        /** What the agent wrote down, as far as it came. */
+        public String notes() {
+            return notes.toString();
+        }
+
+        /** How many tokens of its own it held before, and holds since; 0 where that is not known any more. */
+        public long before() {
+            return before;
+        }
+
+        public long after() {
+            return after;
+        }
+
+        /** What it took on for one answer before, and does since; empty until it is over, and where nobody knows. */
+        public Optional<Budget> was() {
+            return Optional.ofNullable(was);
+        }
+
+        public Optional<Budget> now() {
+            return Optional.ofNullable(now);
+        }
+    }
+
+    /** A round of work at a goal, whose steps follow it. */
+    public static final class Round extends Entry {
+
+        private final int number;
+        private String did = "";
+        private String moved = "";
+        private int holding;
+        private int checks;
+        private boolean over;
+
+        Round(final int number) {
+            this.number = number;
+        }
+
+        void over(final String what, final String how, final Goal goal) {
+            did = what;
+            moved = how;
+            holding = goal.holding();
+            checks = goal.checks().size();
+            over = true;
+        }
+
+        public int number() {
+            return number;
+        }
+
+        public boolean isOver() {
+            return over;
+        }
+
+        /** What the agent did in it, in a sentence of its own. */
+        public String did() {
+            return did;
+        }
+
+        /** What that changed: what shows the check that came to hold, or the one that does not yet. */
+        public String moved() {
+            return moved;
+        }
+
+        /** How many of the goal's checks held at its end, and out of how many. */
+        public int holding() {
+            return holding;
+        }
+
+        public int checks() {
+            return checks;
+        }
+    }
+
     /** There is no answer, and why. */
     public static final class Failed extends Entry {
 
@@ -288,14 +454,22 @@ public abstract sealed class Entry {
         public enum Note {
             /** The player stopped it. */
             STOPPED,
+            /** The game went while the agent was at work: what was done until then is in the conversation. */
+            CUT_SHORT,
             /** It ran into the most an answer takes. */
             CUT,
             /** The provider would not let its model answer this. */
             DECLINED,
             /** It answered with nothing. */
             SILENT,
-            /** It took more steps than one question is given. */
+            /** It took as many steps as the server gives one question. */
             TOO_MANY_STEPS,
+            /** It asked for the same thing again and again, to no end, and was stopped. */
+            GOING_ROUND,
+            /** Every check of its goal holds. */
+            GOAL_REACHED,
+            /** Its goal was given up: it cannot be reached, or nothing moved any more. */
+            GOAL_GIVEN_UP,
             /** The computer did not take the conversation: it is tried again, its disk being full for one. */
             NOT_KEPT,
             /** Part of the conversation could not be read, so it goes on as another one beside what is there. */

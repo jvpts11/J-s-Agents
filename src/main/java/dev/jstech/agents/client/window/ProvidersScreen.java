@@ -18,6 +18,7 @@ import dev.jstech.agents.model.AgentModels;
 import dev.jstech.agents.model.Brand;
 import dev.jstech.agents.net.Standing;
 import dev.jstech.agents.provider.Endpoint;
+import dev.jstech.agents.provider.Failure;
 import dev.jstech.agents.provider.Provider;
 import dev.jstech.agents.provider.WireFormat;
 import dev.jstech.core.text.TextKey;
@@ -256,6 +257,10 @@ public final class ProvidersScreen extends Screen {
         }, failure -> {
             if (mine == trial) {
                 say(ScreenTexts.of(failure.kind()), c.bad());
+                if (failure.kind() == Failure.Kind.NO_MODEL && !failure.detail().isEmpty()) {
+                    // Somebody is there and says so: it is the name that is wrong, and it is said which.
+                    result = AgentTexts.say(ScreenTexts.NO_SUCH_MODEL, provider.model());
+                }
             }
         });
     }
@@ -523,7 +528,7 @@ public final class ProvidersScreen extends Screen {
             return;
         }
         if (standing.get().served().stream().anyMatch(Standing.Served::keyed)) {
-            pen.words(AgentTexts.say(ScreenTexts.SERVER_LEFT, standing.get().questions()), x, at, c.words());
+            pen.words(AgentTexts.say(ScreenTexts.SERVER_LEFT, standing.get().rules().questions()), x, at, c.words());
             at += 16;
         }
         for (final Standing.Served served : standing.get().served()) {
@@ -532,7 +537,7 @@ public final class ProvidersScreen extends Screen {
             }
             final String who = AgentTexts.say(served.keyed() ? ScreenTexts.SERVERS_KEY : ScreenTexts.NONE);
             pen.words(pen.cut(AgentModels.of(served.model()).map(AgentModel::shown).orElse(served.model()) + "  "
-                    + served.host(), w - pen.width(who) - 12), x, at, c.words());
+                    + AgentTexts.host(served), w - pen.width(who) - 12), x, at, c.words());
             pen.wordsTo(who, x + w, at, served.keyed() ? c.good() : c.bad());
             at += 13;
         }

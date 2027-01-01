@@ -24,6 +24,15 @@ public interface IBrain {
         void queued(int before);
     }
 
+    /**
+     * Which conversation an answer is in: the machine that answers keeps the thread of it on its cards.
+     *
+     * @param id    the same for all of it
+     * @param title what it is called, empty for nothing yet
+     */
+    record Talk(UUID id, String title) {
+    }
+
     /** The context window of the model that would answer now, in tokens; 0 when none would. */
     long window();
 
@@ -33,5 +42,9 @@ public interface IBrain {
      * @param about the player's question this is a step of; every step of one question carries the same
      * @return what stops it
      */
-    Runnable ask(UUID about, Question question, IHearing to);
+    Runnable ask(UUID about, Talk talk, Question question, IHearing to);
+
+    /** That conversation is over: whatever a machine keeps of it, it gives back. */
+    default void over(final UUID talk) {
+    }
 }

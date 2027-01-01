@@ -357,7 +357,10 @@ final class AnthropicWire implements IWire {
                     grow(at, text(delta, TEXT));
                     to.words(text(delta, TEXT));
                 }
-                case "input_json_delta" -> grow(at, text(delta, "partial_json"));
+                case "input_json_delta" -> {
+                    grow(at, text(delta, "partial_json"));
+                    to.giving(text(delta, "partial_json"));
+                }
                 case "thinking_delta" -> {
                     grow(at, text(delta, THINKING));
                     to.thinking();

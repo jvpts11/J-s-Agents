@@ -7,6 +7,8 @@
  */
 package dev.jstech.agents.talk;
 
+import java.util.List;
+
 /**
  * About how many tokens something takes. A provider counts them exactly and each its own way; this is the reckoning
  * the in-game context window is filled by, close enough for a meter and for what to leave out.
@@ -24,6 +26,12 @@ public final class Tokens {
     private static final int TENTH = 10;
 
     private Tokens() {
+    }
+
+    /** So many tokens as a count that goes up while one looks at it: {@code 80}, {@code 0.9K}, {@code 14K}. */
+    public static String written(final long tokens) {
+        return tokens < K / TENTH ? Long.toString(Math.max(0L, tokens)) : tokens < TENTH * K
+                ? tokens / K + "." + tokens % K * TENTH / K + "K" : shown(tokens);
     }
 
     /** So many tokens, as short as models' makers write them: {@code 200K}, {@code 1M}, {@code 1.5M}. */
@@ -48,6 +56,14 @@ public final class Tokens {
 
     public static long of(final Message message) {
         return PER_MESSAGE + message.pieces().stream().mapToLong(Tokens::of).sum();
+    }
+
+    /**
+     * What the agent itself wrote of a conversation: its words, and the actions it asked for. This is what fills its
+     * context window; what it is told and what it reads does not.
+     */
+    public static long written(final List<Message> messages) {
+        return messages.stream().filter(message -> message.role() == Role.AGENT).mapToLong(Tokens::of).sum();
     }
 
     /** All of a question but its messages: who the agent is, and its tools. */

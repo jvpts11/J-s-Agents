@@ -103,13 +103,52 @@ final class WindowLook {
                     0xFFCDE9D5, 0xFFB3261E, 0xFFFCE8E6, 0xFFF6CFCB, 0xFF1D5FC4, 0xFF8B3FC0, 0xFF2F9E5B, 0xFF2F7BF0,
                     0xFF7A5CF5, 0xFFC45BE0, 0xFFEE6FB4, 0xFFDDEAFD, 0xFFEDE4FE, 0xFFFBE4F3, 0xFF2F6FE8, 0xFF7A4CE8,
                     0xFFC2408F));
+    /**
+     * What a window tells how its agent works with: how much it does before it asks, and how much it forgot.
+     *
+     * @param worn     the ground of what says how often its conversation was pressed
+     * @param wornTo   where that ground ends at its right
+     * @param wornEdge the line round it
+     * @param wornInk  its words
+     * @param ask      the ground of the way it works in, while it asks first
+     * @param askBar   the bar at its left
+     * @param askInk   its words
+     * @param edits    the same three while it changes files on its own
+     * @param editsBar the bar
+     * @param editsInk the words
+     * @param auto     the same three while it goes on by itself
+     * @param autoBar  the bar
+     * @param autoInk  the words
+     * @param goal     the same three for a goal
+     * @param goalBar  the bar
+     * @param goalInk  the words
+     */
+    record Ways(int worn, int wornTo, int wornEdge, int wornInk, int ask, int askBar, int askInk, int edits,
+                int editsBar, int editsInk, int auto, int autoBar, int autoInk, int goal, int goalBar, int goalInk) {
+    }
+
+    private static final Palette<Ways> BRENT_WAYS = Palettes.declare(JsAgents.MODID, "window/brent_ways",
+            new Ways(0xFFFBF7EF, 0xFFFBF7EF, 0xFFE0D3BD, 0xFF7A5A9A, 0xFFF1E8D8, 0xFFB4532F, 0xFF54463B, 0xFFDCECD7,
+                    0xFF2F7D3A, 0xFF2A5A2F, 0xFFFBE3B8, 0xFFD08A1A, 0xFF8A5A10, 0xFFECE0F6, 0xFF8A5AC0, 0xFF5A3A86));
+    private static final Palette<Ways> GFT_WAYS = Palettes.declare(JsAgents.MODID, "window/gft_ways",
+            new Ways(0xFF2B2440, 0xFF2B2440, 0xFF5A4A86, 0xFFD8C8FF, 0xFF343434, 0xFF6A6A6A, 0xFFBDBDBD, 0xFF1B3325,
+                    0xFF19C39A, 0xFF7FE0A0, 0xFF3A2E14, 0xFFF0B23A, 0xFFFFD48A, 0xFF2B2440, 0xFF8A6AE0, 0xFFD8C8FF));
+    private static final Palette<Ways> ORION_WAYS = Palettes.declare(JsAgents.MODID, "window/orion_ways",
+            new Ways(0xFFE6DDFF, 0xFFFBE3F1, 0xFFD9E4F8, 0xFF6A4A9A, 0xFFEAF1FF, 0xFF2F6FE8, 0xFF47506E, 0xFFE6F4EA,
+                    0xFF188038, 0xFF14612C, 0xFFFDF0D5, 0xFFD08A1A, 0xFF7A4C0A, 0xFFEDE4FE, 0xFF7A5CF5, 0xFF5A3AB0));
     private static final Map<Brand, Palette<Colours>> ALL = Map.of(Brand.BRENT, BRENT, Brand.GFT, GFT, Brand.ORION,
             ORION);
+    private static final Map<Brand, Palette<Ways>> WAYS = Map.of(Brand.BRENT, BRENT_WAYS, Brand.GFT, GFT_WAYS,
+            Brand.ORION, ORION_WAYS);
 
     private WindowLook() {
     }
 
     static Colours of(final Brand brand) {
         return ALL.get(brand).get();
+    }
+
+    static Ways ways(final Brand brand) {
+        return WAYS.get(brand).get();
     }
 }

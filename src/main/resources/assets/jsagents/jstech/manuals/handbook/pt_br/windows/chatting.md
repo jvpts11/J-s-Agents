@@ -19,7 +19,9 @@ As janelas rodam num computador da Standard ou mais novo com área de trabalho, 
 
 A janela abre com uma saudação e três sugestões para começar. Clicar numa delas só escreve a frase na caixa, para você completar ou enviar.
 
-Escreva na caixa e aperte [[Enter]]. Para pular uma linha, use [[Shift]]+[[Enter]]. O sinal de mais ao lado da caixa anexa um arquivo do computador. Enquanto a resposta chega, o quadrado para ela, e o [[Esc]] também.
+Escreva na caixa e aperte [[Enter]]. Para pular uma linha, use [[Shift]]+[[Enter]]. O sinal de mais ao lado da caixa anexa um arquivo do computador, e pode ser uma imagem. [[Ctrl]]+[[V]] faz o mesmo com o que você copiou no computador: arquivos, ou a tela, que o [[Print Screen]] copia. Uma imagem do seu próprio PC você pode soltar em cima da janela. Enquanto a resposta chega, o quadrado para ela, e o [[Esc]] também.
+
+Você não precisa esperar ele terminar. O que você escreve enquanto ele trabalha fica esperando a vez em cima da caixa: o agente lê o primeiro entre um passo e outro, e o resto depois. O x ao lado de um tira ele da fila, e a seta para cima traz o último de volta para você escrever de outro jeito. Se você parar o agente eles continuam lá, e [[Enter]] com a caixa vazia faz ele continuar com eles.
 
 No alto você escolhe o modelo que responde e, logo abaixo da lista de modelos, quanto ele se esforça ([](jsagents:trying_harder)). A linha no canto de baixo à esquerda diz qual máquina está rodando o modelo, com uma luz verde, ou vermelha quando nenhuma está. Clicar nela abre a tela dos provedores.
 
@@ -40,10 +42,10 @@ Nas janelas do Brent e do Orion, passe o mouse na barra do alto à direita para 
 > [!PROBLEM] O agente ainda não foi configurado, ou não consegue falar com os servidores da empresa dele.
 > Nenhum provedor responde por esse modelo. O aviso diz o que está faltando, e o botão dele abre a tela dos provedores ([](jsagents:providers)).
 
-> [!PROBLEM] A conversa é maior do que o modelo real aceita.
-> Comece outra em Novo chat. A antiga continua na lista.
+> [!PROBLEM] É mais do que ele consegue ler.
+> O modelo real por trás dele não aceita nem a última mensagem sozinha. Passe um arquivo menor, ou configure um modelo real com uma janela maior ([](jsagents:providers)).
 
-> [!PROBLEM] Ele usou todos os passos que uma pergunta tem.
-> Ele parou no meio do trabalho. Escreva "continue", ou escolha um modelo maior ([](jsagents:trying_harder)).
+> [!PROBLEM] Ele estava andando em círculos, e foi parado.
+> A mesma coisa falhou do mesmo jeito várias vezes seguidas. Leia o que ele disse por último, que explica o que está atrapalhando, e diga como contornar aquilo.
 
-> [!SEE] jsagents:brent, jsagents:gft, jsagents:orion
+> [!SEE] jsagents:ways_of_working, jsagents:goals, jsagents:what_it_remembers

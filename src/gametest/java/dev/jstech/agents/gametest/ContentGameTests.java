@@ -145,7 +145,8 @@ public final class ContentGameTests {
     public static void examples_theAgentsAreShownWorkInTheGame(final GameTestHelper helper) {
         final AgentsYard yard = AgentsYard.build(ScenarioBuilder.forGameTest(helper));
         yard.compiles();
-        final List<String> lines = new ArrayList<>(List.of("sigma build Hello.sgs", "sigma build Stock.blz"));
+        final List<String> lines = new ArrayList<>(List.of("sigma build Hello.sgs", "sigma build Counter.sgs",
+                "sigma build Stock.blz", "help iql"));
         Prompts.QUESTIONS.forEach(question -> lines.add("iql " + question));
         final IPrompt[] prompt = new IPrompt[1];
         final GameTestSequence sequence = helper.startSequence()
@@ -153,7 +154,8 @@ public final class ContentGameTests {
                 .thenExecute(() -> {
                     final String folder = yard.open().files().folder(ComputerFolder.HOME);
                     helper.assertTrue(yard.open().files().write(folder + "/Hello.sgs", Prompts.PROGRAM).ok()
-                            && yard.open().files().write(folder + "/Stock.blz", Prompts.PAGE).ok(), "both are written");
+                            && yard.open().files().write(folder + "/Counter.sgs", Prompts.WINDOW).ok()
+                            && yard.open().files().write(folder + "/Stock.blz", Prompts.PAGE).ok(), "all are written");
                     helper.assertTrue(yard.open().programs().stream().map(ResourceLocation::getPath).toList()
                             .containsAll(Prompts.TOOLS), "what builds them is on the computer");
                     prompt[0] = yard.open().prompt(JsAgents.id("tests"), null);

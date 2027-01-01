@@ -24,10 +24,12 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
  * @param at     the computer it is done on
  * @param id     the number the player's game gives it
  * @param kind   what is done, by its {@link Kind}'s number on the wire
- * @param path   the file or folder, whole; for a command, the folder it is typed in
- * @param text   what is written, looked for or typed
+ * @param path   the file or folder, whole; for a command, the folder it is typed in; to look at one left running, its
+ *               number
+ * @param text   what is written, looked for or typed; to look at a command left running, the words waited for
  * @param before for a file written: what it held when it was read, or empty for one that was not there; nothing is
- *               written when it holds something else by now
+ *               written when it holds something else by now. For a command, the lines typed to what it starts, one
+ *               under another. To look at one left running, how many seconds to wait, or {@link #STOP}
  */
 public record DoWork(At at, int id, int kind, String path, String text, Optional<String> before)
         implements CustomPacketPayload {
@@ -36,6 +38,8 @@ public record DoWork(At at, int id, int kind, String path, String text, Optional
     public static final int MOST_TEXT = Act.MOST_TEXT;
     /** What is said of a {@link Kind#WRITE} of a file that holds something else by now. */
     public static final String CHANGED = "The file changed since it was read. Read it again.";
+    /** What a {@link Kind#CHECK} says to have the command stopped. */
+    public static final String STOP = "stop";
     private static final int MOST_PATH = 1_024;
 
     public static final Type<DoWork> TYPE = new Type<>(JsAgents.id("do_work"));
@@ -60,17 +64,32 @@ public record DoWork(At at, int id, int kind, String path, String text, Optional
         /** Lists the ones of this network, for the player. */
         DUTIES,
         /** Has the one the path names pause, resume or wake now. */
-        DUTY;
+        DUTY,
+        /** Types a command that goes on in the background. */
+        START,
+        /** Looks at one that does, waits for it or stops it. */
+        CHECK;
 
         /** Whether it is about deployed agents, rather than the computer's own files and prompt. */
         public boolean ofDuties() {
-            return compareTo(AGENTS) >= 0;
+            return switch (this) {
+                case AGENTS, LETTER, DEPLOY, RETIRE, DUTIES, DUTY -> true;
+                default -> false;
+            };
+        }
+
+        /** Whether it may go on for more than a moment, the server saying now and again that it does. */
+        public boolean lasts() {
+            return switch (this) {
+                case SEARCH, RUN, START, CHECK -> true;
+                default -> false;
+            };
         }
 
         /** Whether it changes something, so that one nobody answered may have been done all the same. */
         public boolean changes() {
             return switch (this) {
-                case LIST, READ, SEARCH, AGENTS, DUTIES -> false;
+                case LIST, READ, SEARCH, AGENTS, DUTIES, CHECK -> false;
                 default -> true;
             };
         }

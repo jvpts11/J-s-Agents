@@ -35,11 +35,16 @@ public final class ActWords {
             case Act.EditFile ignored -> AgentTexts.say(AgentTexts.EDITED, what);
             case Act.DeleteFile ignored -> AgentTexts.say(AgentTexts.DELETED, what);
             case Act.MakeFolder ignored -> AgentTexts.say(AgentTexts.MADE_FOLDER, what);
-            case Act.RunCommand ignored -> AgentTexts.say(AgentTexts.RAN, what);
+            case Act.RunCommand run -> AgentTexts.say(run.apart() ? AgentTexts.RAN_APART : AgentTexts.RAN, what);
+            case Act.CheckRun check -> AgentTexts.say(check.stop() ? AgentTexts.STOPPED_RUN : check.seconds() > 0
+                    ? AgentTexts.WAITED_FOR_RUN : AgentTexts.LOOKED_AT_RUN, what);
             case Act.SeeScreen ignored -> AgentTexts.say(AgentTexts.LOOKED);
+            case Act.SeeWindow ignored -> what.isEmpty() ? AgentTexts.say(AgentTexts.LOOKED_WHICH)
+                    : AgentTexts.say(AgentTexts.LOOKED_AT_WINDOW, what);
             case Act.MakePicture ignored -> AgentTexts.say(AgentTexts.DREW, what);
             case Act.PresentPlan ignored -> "";
             case Act.Delegate ignored -> what;
+            case Act.LookUp ignored -> AgentTexts.say(AgentTexts.LOOKED_UP, what);
             case Act.ListAgents ignored -> AgentTexts.say(AgentTexts.ASKED_WHO);
             case Act.AskAgent ignored -> AgentTexts.say(AgentTexts.WROTE_TO, what);
             case Act.Deploy ignored -> AgentTexts.say(AgentTexts.DEPLOYED, what);
@@ -51,12 +56,20 @@ public final class ActWords {
 
     /** What somebody who works for the agent is called: by its own name, or by what it does. */
     public static String name(final Entry.Helper helper) {
-        return helper.kind() == Entry.Helper.Kind.REVIEW ? AgentTexts.say(AgentTexts.REVIEW) : helper.name();
+        return switch (helper.kind()) {
+            case REVIEW -> AgentTexts.say(AgentTexts.REVIEW);
+            case CHECK -> AgentTexts.say(AgentTexts.CHECK);
+            case HELPER, AGENT -> helper.name();
+        };
     }
 
     /** What it was told to do. */
     public static String task(final Entry.Helper helper) {
-        return helper.kind() == Entry.Helper.Kind.REVIEW ? AgentTexts.say(AgentTexts.REVIEWS) : helper.task();
+        return switch (helper.kind()) {
+            case REVIEW -> AgentTexts.say(AgentTexts.REVIEWS);
+            case CHECK -> AgentTexts.say(AgentTexts.CHECKS);
+            case HELPER, AGENT -> helper.task();
+        };
     }
 
     /** What it is doing now, or was told to do while it has begun nothing. */
@@ -86,6 +99,7 @@ public final class ActWords {
             case Act.DeleteFile ignored -> AgentTexts.say(AgentTexts.WANTS_DELETE, who);
             case Act.MakeFolder ignored -> AgentTexts.say(AgentTexts.WANTS_FOLDER, who);
             case Act.SeeScreen ignored -> AgentTexts.say(AgentTexts.WANTS_SCREEN, who);
+            case Act.SeeWindow ignored -> AgentTexts.say(AgentTexts.WANTS_WINDOW, who);
             case Act.MakePicture ignored -> AgentTexts.say(AgentTexts.WANTS_PAINT, who);
             case Act.AskAgent ignored -> AgentTexts.say(AgentTexts.WANTS_WRITE_TO, who);
             case Act.Deploy ignored -> AgentTexts.say(AgentTexts.WANTS_DEPLOY, who);
@@ -107,6 +121,7 @@ public final class ActWords {
             case Act.EditFile ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_EDITS));
             case Act.MakeFolder ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_EDITS));
             case Act.SeeScreen ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_SCREEN));
+            case Act.SeeWindow ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_SCREEN));
             case Act.MakePicture ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_SCREEN));
             case Act.AskAgent ignored -> Optional.of(AgentTexts.say(AgentTexts.YES_WRITE_TO, leave));
             // The folder is named: the one a search looks in may be the whole disk.
@@ -123,7 +138,8 @@ public final class ActWords {
         if (wanted.act() instanceof Act.AskAgent ask) {
             session.goesTo(ask.to()).ifPresent(to -> out.add(to.server() ? AgentTexts.say(AgentTexts.GOES_TO_SERVER)
                     : AgentTexts.say(AgentTexts.GOES_TO, to.shown())));
-        } else if (wanted.act() instanceof Act.SeeScreen || wanted.act() instanceof Act.MakePicture) {
+        } else if (wanted.act() instanceof Act.SeeScreen || wanted.act() instanceof Act.SeeWindow
+                || wanted.act() instanceof Act.MakePicture) {
             Recipient.of(session.link(), session.model()).ifPresent(to -> out.add(to.server()
                     ? AgentTexts.say(AgentTexts.GOES_TO_SERVER) : AgentTexts.say(AgentTexts.GOES_TO, to.shown())));
         }

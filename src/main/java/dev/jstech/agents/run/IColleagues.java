@@ -32,8 +32,9 @@ public interface IColleagues {
      * @param brain  what answers for it
      * @param hands  what it does things with
      * @param budget what its answer may take
+     * @param sees   whether it is the one to look at pictures, which are then handed on with what it is asked
      */
     record Colleague(String shown, Supplier<String> told, List<ToolSpec> tools, IBrain brain, IHands hands,
-                     Budget budget) {
+                     Budget budget, boolean sees) {
     }
 }

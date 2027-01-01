@@ -36,12 +36,23 @@ final class Taken {
                 Math.min(before.answer(), after.answer()), after.pictures(), after.thinks(), after.turns(), true));
     }
 
+    /** Whether it answers questions only once the pictures are left out of them, however hard it was to try. */
+    boolean isBlind(final Provider provider) {
+        final String model = model(provider);
+        return found.entrySet().stream().anyMatch(each -> each.getKey().startsWith(model)
+                && !each.getValue().pictures());
+    }
+
     /** Forgets it all: the providers were set anew. */
     void clear() {
         found.clear();
     }
 
     private static String key(final Provider provider, final Question question) {
-        return provider.url() + ' ' + provider.model() + ' ' + question.effort().id();
+        return model(provider) + question.effort().id();
+    }
+
+    private static String model(final Provider provider) {
+        return provider.url() + ' ' + provider.model() + ' ';
     }
 }

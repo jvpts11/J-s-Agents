@@ -11,10 +11,14 @@ import dev.jstech.agents.act.Act;
 import dev.jstech.agents.act.Paths;
 import dev.jstech.agents.client.ActWords;
 import dev.jstech.agents.client.AgentTexts;
+import dev.jstech.agents.client.Reveal;
+import dev.jstech.agents.client.WorkTexts;
 import dev.jstech.agents.client.link.AgentSession;
 import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.run.Entry;
+import dev.jstech.agents.run.Making;
 import dev.jstech.agents.text.Marked;
+import dev.jstech.agents.text.Plain;
 import dev.jstech.agents.text.Wrap;
 import dev.jstech.computers.api.client.Desktops;
 import java.util.ArrayList;
@@ -22,6 +26,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import net.minecraft.Util;
 
 /** Draws a conversation, the newest at the bottom, each piece of it laid out once and drawn as it stands after. */
 final class Conversation {
@@ -30,6 +35,7 @@ final class Conversation {
     private final PictureShelf pictures;
     private final Runnable onProviders;
     private final Map<Entry, Laid> laid = new IdentityHashMap<>();
+    private final Reveal reveal = new Reveal();
     /* How far up it is scrolled from its end, in pixels. */
     private int up;
     private int room;
@@ -48,6 +54,10 @@ final class Conversation {
     private static final int PICTURE = 192;
     private static final int LARGE_PICTURE = 256;
     private static final int BUTTONS = 92;
+    /* How long the line under what is being written is, and the light that goes along it. */
+    private static final int MAKING = 150;
+    private static final int LIGHT = 40;
+    private static final int MAKING_BEAT = 12;
 
     Conversation(final AgentSession session, final PictureShelf pictures, final Runnable onProviders) {
         this.session = session;
@@ -87,15 +97,22 @@ final class Conversation {
         up = 0;
     }
 
-    void draw(final Pen pen, final WindowLook.Colours c, final int x, final int y, final int w, final int h) {
+    /** Draws it in that room; the height its last line ends at, when it does not fill it. */
+    int draw(final Pen pen, final WindowLook.Colours c, final int x, final int y, final int w, final int h) {
         final List<Entry> entries = session.entries();
         final List<Laid> all = new ArrayList<>();
         int sum = 0;
         for (int i = 0; i < entries.size(); i++) {
             final Laid one = lay(entries.get(i), i + 1 < entries.size() && isStep(entries.get(i))
-                    && isStep(entries.get(i + 1)), pen, c, w);
+                    && isStep(entries.get(i + 1)), i == entries.size() - 1, pen, c, w);
             all.add(one);
             sum += one.height() == 0 ? 0 : one.height() + one.gap();
+        }
+        final Making making = session.run().making().orElse(null);
+        if (making != null) {
+            final Laid one = making(making, pen, c, w);
+            all.add(one);
+            sum += one.height() + one.gap();
         }
         // Who turned up to read stays where they read while more is written under it.
         up += up > 0 && w == across ? Math.max(0, sum - tall) : 0;
@@ -120,6 +137,7 @@ final class Conversation {
             final int at = y + (int) ((long) (h - thumb) * (tall - h - up) / Math.max(1, tall - h));
             pen.fill(x + w + 6, at, 2, thumb, c.fieldEdge());
         }
+        return Math.min(y + h, first + sum);
     }
 
     /* Something it did that is told in one line, which a line joins to the next. */
@@ -129,22 +147,25 @@ final class Conversation {
                 || did.act() instanceof Act.WriteFile || did.act() instanceof Act.EditFile));
     }
 
-    private Laid lay(final Entry entry, final boolean joined, final Pen pen, final WindowLook.Colours c,
-                     final int w) {
-        final int state = state(entry) * 2 + (joined ? 1 : 0);
+    private Laid lay(final Entry entry, final boolean joined, final boolean last, final Pen pen,
+                     final WindowLook.Colours c, final int w) {
+        final boolean goes = last && session.run().busy();
+        final int state = state(entry, goes) * 2 + (joined ? 1 : 0);
         final Laid had = laid.get(entry);
         if (had != null && had.width() == w && had.state() == state) {
             return had;
         }
         final Laid fresh = switch (entry) {
             case Entry.Said said -> said(said, pen, c, w, state);
-            case Entry.Wrote wrote -> wrote(wrote, pen, c, w, state);
+            case Entry.Wrote wrote -> wrote(reveal.of(wrote, goes), pen, c, w, state);
             case Entry.Did did -> did(did, joined, pen, c, w, state);
             case Entry.Planned planned -> lines(planned.steps(), pen, c, w, state);
             case Entry.Helpers helpers -> lines(helpers.all().stream().map(each -> ActWords.name(each) + ": "
                     + ActWords.doing(each)).toList(), pen, c, w, state);
             case Entry.Drew drew -> drew(drew, pen, c, w, state);
             case Entry.Failed failed -> failed(failed, pen, c, w, state);
+            case Entry.Compacted compacted -> compacted(compacted, pen, c, w, state);
+            case Entry.Round round -> round(round, pen, c, w, state);
             case Entry.Noted noted -> {
                 final List<String> words = pen.wrap(AgentTexts.say(noted.note(), session.model()), w - INDENT);
                 yield new Laid(w, state, words.size() * LINE, (x, y) -> {
@@ -159,9 +180,11 @@ final class Conversation {
     }
 
     /* What of a piece changes how it is drawn, as one number. */
-    private int state(final Entry entry) {
+    private int state(final Entry entry, final boolean goes) {
         return switch (entry) {
-            case Entry.Wrote wrote -> wrote.words().length();
+            case Entry.Wrote wrote -> reveal.of(wrote, goes).length();
+            case Entry.Compacted compacted -> compacted.isOver() ? -1 : (int) (compacted.done() * 1_000);
+            case Entry.Round round -> round.isOver() ? 1 : 0;
             case Entry.Did did -> did.state().hashCode() * 31 + did.outcome().length() * 7
                     + (did.diff().isPresent() ? 1 : 0);
             case Entry.Helpers helpers -> helpers.all().stream().mapToInt(each -> each.doing().hashCode()
@@ -205,11 +228,11 @@ final class Conversation {
     }
 
     /* The agent's words, its mark at their left, and its code on a dark ground. */
-    private Laid wrote(final Entry.Wrote wrote, final Pen pen, final WindowLook.Colours c, final int w,
+    private Laid wrote(final String said, final Pen pen, final WindowLook.Colours c, final int w,
                        final int state) {
         final int inner = w - INDENT;
         final List<Laid> parts = new ArrayList<>();
-        for (final Marked part : Marked.of(wrote.words())) {
+        for (final Marked part : Marked.of(said)) {
             parts.add(switch (part) {
                 case Marked.Paragraph paragraph -> {
                     final List<String> words = pen.wrap(paragraph.text(), inner);
@@ -294,6 +317,7 @@ final class Conversation {
         final String told = switch (did.state()) {
             case FAILED -> AgentTexts.say(AgentTexts.NOT_DONE);
             case DENIED -> AgentTexts.say(AgentTexts.DENIED);
+            case NOT_NOW -> AgentTexts.say(AgentTexts.NOT_NOW);
             default -> ActWords.found(did);
         };
         final String words = pen.cut(ActWords.did(did.act(), folder), inner - STEP - 11 - pen.smallWidth(told));
@@ -310,6 +334,70 @@ final class Conversation {
         });
     }
 
+    /* What it is writing now: which file and as far as which line, with a light going along under it. */
+    private static Laid making(final Making making, final Pen pen, final WindowLook.Colours c, final int w) {
+        final boolean file = making.tool().equals("write_file") || making.tool().equals("edit_file");
+        final String about = Plain.visible(making.about()).replace('\n', ' ');
+        if (about.isEmpty() || !file && !making.tool().equals("run_command")) {
+            return new Laid(w, 0, 0, 0, (x, y) -> { });
+        }
+        final int inner = w - INDENT - STEP - 5;
+        final String line = file ? AgentTexts.say(WorkTexts.WRITING_LINE, making.lines()) : "";
+        final String words = pen.cut(file ? AgentTexts.say(WorkTexts.WRITING, Paths.name(about))
+                : AgentTexts.say(AgentTexts.RAN, about), inner - 8 - pen.smallWidth(line));
+        final int wide = Math.min(MAKING, inner);
+        return new Laid(w, 0, STEP + 4, (x, y) -> {
+            final int left = x + INDENT;
+            pen.fill(left, y, STEP, STEP, c.tint());
+            final Icon icon = file ? Icon.FILE : Icon.TERMINAL;
+            icon.draw(pen, left + (STEP - icon.width()) / 2, y + (STEP - icon.height()) / 2, c.accentLow(), c.field());
+            pen.words(words, left + STEP + 5, y + 3, c.ink());
+            pen.small(line, left + STEP + 10 + pen.width(words), y + 4, c.dim());
+            final int at = (int) (Util.getMillis() / MAKING_BEAT % (wide + LIGHT)) - LIGHT;
+            final int from = Math.clamp(at, 0, wide);
+            pen.fill(left + STEP + 5, y + STEP + 1, wide, 2, c.sel());
+            pen.fill(left + STEP + 5 + from, y + STEP + 1, Math.clamp(at + LIGHT, 0, wide) - from, 2, c.accent());
+        });
+    }
+
+    /* A round of a goal: what was done in it, and how many of the checks held after it. */
+    private static Laid round(final Entry.Round round, final Pen pen, final WindowLook.Colours c, final int w,
+                              final int state) {
+        final String nth = AgentTexts.say(WorkTexts.ROUND, round.number());
+        final String holding = round.isOver() ? AgentTexts.say(WorkTexts.HOLDING, round.holding(), round.checks()) : "";
+        final int left = INDENT + pen.boldWidth(nth) + 6;
+        final String did = pen.cutSmall(round.did(), w - left - pen.smallWidth(holding) - 8);
+        return new Laid(w, state, LINE, STEP_GAP, (x, y) -> {
+            pen.bold(nth, x + INDENT, y, c.accentLow());
+            pen.small(did, x + left, y + 1, c.dim());
+            pen.smallTo(holding, x + w, y + 1, round.holding() == 0 ? c.dim() : c.added());
+        });
+    }
+
+    /* The conversation on its way to a page, and, from then on, that it was pressed there. */
+    private Laid compacted(final Entry.Compacted compacted, final Pen pen, final WindowLook.Colours c, final int w,
+                           final int state) {
+        final WindowLook.Ways ways = WindowLook.ways(session.brand());
+        if (compacted.isOver()) {
+            final String words = pen.cutSmall(WorkTexts.forgets(session.brand(), compacted.times()), w - 20);
+            final int wide = pen.smallWidth(words);
+            final int side = Math.max(0, (w - wide) / 2 - 8);
+            return new Laid(w, state, LINE, (x, y) -> {
+                pen.fill(x, y + 3, side, 1, c.edge());
+                pen.fill(x + w - side, y + 3, side, 1, c.edge());
+                pen.small(words, x + (w - wide) / 2, y, ways.wornInk());
+            });
+        }
+        final String words = AgentTexts.say(WorkTexts.COMPACTING_OF, (int) (compacted.done() * compacted.messages()),
+                compacted.messages());
+        final int wide = w - INDENT;
+        return new Laid(w, state, LINE + 5, (x, y) -> {
+            pen.small(words, x + INDENT, y, ways.wornInk());
+            pen.fill(x + INDENT, y + LINE, wide, 2, c.edge());
+            pen.fill(x + INDENT, y + LINE, (int) (wide * compacted.done()), 2, ways.goalBar());
+        });
+    }
+
     /** The picture that stands for something an agent does. */
     static Icon icon(final Act act) {
         return switch (act) {
@@ -318,11 +406,14 @@ final class Conversation {
             case Act.SearchFiles ignored -> Icon.LENS;
             case Act.DeleteFile ignored -> Icon.BIN;
             case Act.RunCommand ignored -> Icon.TERMINAL;
+            case Act.CheckRun ignored -> Icon.TERMINAL;
             case Act.SeeScreen ignored -> Icon.SCREEN;
+            case Act.SeeWindow ignored -> Icon.SCREEN;
             case Act.MakePicture ignored -> Icon.IMAGE;
             case Act.Delegate ignored -> Icon.CHAT;
             case Act.PresentPlan ignored -> Icon.PEN;
             case Act.AskAgent ignored -> Icon.CHAT;
+            case Act.LookUp ignored -> Icon.LENS;
             case Act.ListAgents ignored -> Icon.CLOCK;
             case Act.Deploy ignored -> Icon.CLOCK;
             case Act.Retire ignored -> Icon.CLOCK;

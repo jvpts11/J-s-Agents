@@ -63,4 +63,20 @@ class LineEditorTest {
         assertTrue(line.isEmpty());
         assertEquals(0, line.caret());
     }
+
+    @Test
+    void pickAll_hasWhatComesNextTakeItsPlace() {
+        final LineEditor line = new LineEditor(20).set("qwen3.5:9b");
+        line.pickAll();
+        assertTrue(line.picked());
+        line.write("ode");
+        assertEquals("ode", line.text());
+        line.pickAll();
+        line.back(false);
+        assertTrue(line.isEmpty() && !line.picked());
+        line.set("abc").pickAll();
+        line.left(false);
+        line.write("x");
+        assertEquals("xabc", line.text(), "an arrow only lets go of it, at that end");
+    }
 }

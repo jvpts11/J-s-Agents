@@ -19,6 +19,12 @@ Deu certo quando a luz no canto de baixo à esquerda da janela do agente fica ve
 
 Os pesos vão para a memória de vídeo das placas, e o que não couber vai para a memória do sistema, que é dez vezes mais lenta. A janela de contexto fica com o que sobrar, então um modelo que você achou com uma de 200K tokens pode carregar num computador comum com 16K, e aí ele esquece mais cedo o que foi dito. A barra no alto à direita das janelas do Brent e do Orion mostra quanto ele tem.
 
+Nas placas, ao lado dos pesos, fica cada conversa que o modelo está tendo, e quanto mais comprida ela fica, mais espaço ocupa. Uma que está parada enquanto outras são respondidas pode ir para a memória do sistema, e volta para as placas quando você continuar. A página [](jsc:models_on_the_cards) explica como uma máquina divide as placas dela, e o Neural Manager mostra isso.
+
+## Modelos de outra rede
+
+Um modelo carregado numa rede federada também responde na sua, desde que aquela rede deixe a sua chamar ele ([](jsc:wan_gateways)). O `/model` e a lista no alto de uma janela dizem de quem é a máquina: "Legend, servido por legend-1 (AI Network)". As máquinas da sua própria rede sempre são usadas primeiro.
+
 ## Quantos de uma vez
 
 Enquanto é respondida, uma conversa segura uma parte dos tokens por tick da máquina, um para cada milhão de parâmetros do modelo. São 8.000 para o Ode e quatro milhões para o Big-Chungus ([](jsagents:finding_models)). Quando a máquina não tem mais nenhum sobrando, a próxima pergunta espera, por ordem de chegada. Com mais placas, ou o mesmo modelo carregado numa segunda máquina, dá para atender mais gente.

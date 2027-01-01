@@ -32,6 +32,9 @@ public final class Telling {
             case Act.ListFiles list -> "list of the folder " + orName(Paths.from(folder, list.path()), folder);
             case Act.SearchFiles search -> "search in the folder " + orName(Paths.from(folder, search.path()), folder);
             case Act.RunCommand run -> "what the command " + run.command() + " printed";
+            case Act.CheckRun check -> "what the command in the background, number " + check.run() + ", printed";
+            case Act.SeeWindow window -> window.title().isEmpty() ? "names of the windows open" : "a window open";
+            case Act.LookUp ignored -> "the game's manuals";
             case Act.ListAgents ignored -> "list of the agents";
             case Act.AskAgent ask -> "answer of the agent " + ask.to();
             default -> "";
@@ -50,9 +53,12 @@ public final class Telling {
             case Act.DeleteFile delete -> Paths.from(folder, delete.path());
             case Act.MakeFolder make -> Paths.from(folder, make.path());
             case Act.RunCommand run -> run.command();
+            case Act.CheckRun check -> Integer.toString(check.run());
+            case Act.SeeWindow window -> window.title();
             case Act.MakePicture picture -> picture.name();
             case Act.Delegate delegate -> delegate.task();
             case Act.SeeScreen ignored -> "";
+            case Act.LookUp look -> "\"" + look.words() + "\"";
             case Act.ListAgents ignored -> "";
             case Act.AskAgent ask -> ask.to();
             case Act.Deploy deploy -> deploy.duty().name();

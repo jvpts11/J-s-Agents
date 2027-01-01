@@ -139,6 +139,11 @@ public final class ProviderClient {
         return call;
     }
 
+    /** Whether that provider refused to look at a picture before: its model is told their names since, and no more. */
+    public boolean isBlind(final Provider provider) {
+        return taken.isBlind(provider);
+    }
+
     /** Forgets what each provider was found to take: they were set anew. */
     public void forget() {
         taken.clear();
@@ -569,6 +574,12 @@ public final class ProviderClient {
         }
 
         @Override
+        public void giving(final String more) {
+            begun = true;
+            to.giving(more);
+        }
+
+        @Override
         public void done(final Answer answer) {
             to.done(answer);
         }
@@ -595,6 +606,11 @@ public final class ProviderClient {
         @Override
         public void asking(final String tool) {
             to.asking(tool);
+        }
+
+        @Override
+        public void giving(final String more) {
+            to.giving(more);
         }
 
         @Override

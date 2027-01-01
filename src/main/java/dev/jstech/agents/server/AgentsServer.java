@@ -14,6 +14,7 @@ import dev.jstech.agents.model.AgentModel;
 import dev.jstech.agents.net.At;
 import dev.jstech.agents.net.DoWork;
 import dev.jstech.agents.net.Standing;
+import dev.jstech.agents.net.TurnsKept;
 import dev.jstech.agents.net.WorkDone;
 import dev.jstech.agents.provider.ProviderClient;
 import dev.jstech.agents.server.duty.DutyDesk;
@@ -23,6 +24,8 @@ import dev.jstech.computers.api.machine.ComputerFolder;
 import dev.jstech.computers.api.machine.IComputer;
 import dev.jstech.computers.api.network.INetwork;
 import dev.jstech.computers.api.network.Networks;
+import dev.jstech.core.uuid.NetworkUuid;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -194,9 +197,9 @@ public final class AgentsServer {
     }
 
     /** Lets go of every turn of that player's but these. */
-    public void kept(final UUID player, final List<UUID> needed) {
+    public void kept(final UUID player, final List<TurnsKept.Turn> needed) {
         turns.kept(player, needed);
-        relay.kept(player, needed);
+        relay.kept(player, needed.stream().map(TurnsKept.Turn::id).toList());
     }
 
     /** Tells a player how things stand on the computer they are at. */
@@ -205,24 +208,38 @@ public final class AgentsServer {
             return;
         }
         final Optional<INetwork> network = Networks.of(computer);
-        PacketDistributor.sendToPlayer(player, new Standing(At.of(computer), computer.name(),
+        PacketDistributor.sendToPlayer(player, new Standing(At.of(computer), computer.name(), domain(computer),
                 computer.system().map(system -> system.displayName()).orElse(""), computer.programs().stream()
                 .map(ResourceLocation::getPath).distinct().sorted().toList(),
                 computer.promptFor(WINDOW, NOBODY).commands(), List.of(
                 computer.files().folder(ComputerFolder.HOME), computer.files().folder(ComputerFolder.DOCUMENTS),
                 computer.files().folder(ComputerFolder.PICTURES)), network.isPresent(),
-                network.map(this::served).orElse(List.of()), limit.left(player.getUUID()), book.mostEffort().id()));
+                network.map(this::served).orElse(List.of()), new Standing.Rules(limit.left(player.getUUID()),
+                book.mostEffort().id(), book.mostSteps(), book.auto())));
     }
 
-    /* Each model once, where there is the most room for it: that is where a turn is taken. */
+    /** What the full names of the machines of its network end in, as its own does; empty on none. */
+    public static String domain(final IComputer computer) {
+        final String name = computer.hostname().orElse("");
+        return name.substring(name.indexOf('.') + 1);
+    }
+
+    /*
+     * Each model once, where there is the most room for it: that is where a turn is taken. The network's own machines
+     * go before those of another that lets this one call them.
+     */
     private List<Standing.Served> served(final INetwork network) {
+        final Map<NetworkUuid, String> names = new HashMap<>();
+        network.federated().forEach(far -> names.put(far.network().id(), far.name()));
         final Map<AgentModel, LoadedLanguageModel> best = new LinkedHashMap<>();
-        for (final LoadedLanguageModel loaded : LanguageModels.loaded(network)) {
-            AgentsContent.model(loaded.model().id()).ifPresent(model -> best.merge(model, loaded,
-                    (one, other) -> other.roomFor() > one.roomFor() ? other : one));
+        for (final LoadedLanguageModel loaded : LanguageModels.reachable(network)) {
+            AgentsContent.model(loaded.model().id()).ifPresent(model -> best.merge(model, loaded, (one, other) ->
+                    Serving.near(network, one) == Serving.near(network, other) ? other.roomFor() > one.roomFor() ? other
+                            : one : Serving.near(network, one) ? one : other));
         }
         return best.entrySet().stream().map(each -> new Standing.Served(each.getKey().id(),
-                each.getValue().computer().name(), each.getValue().window(), each.getValue().roomFor(),
-                book.of(each.getKey()).ready())).toList();
+                each.getValue().computer().name(), Serving.near(network, each.getValue()) ? ""
+                : each.getValue().computer().network().map(id -> names.getOrDefault(id, "")).orElse(""),
+                each.getValue().window(), each.getValue().roomFor(), book.of(each.getKey()).ready())).toList();
     }
 }

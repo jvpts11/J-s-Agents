@@ -29,6 +29,13 @@ class FailuresTest {
     }
 
     @Test
+    void of_knowsAMissingModelByItsWords() {
+        assertEquals(Failure.Kind.NO_MODEL, kind(400, "invalid_request_error", "The model `x-9` does not exist"));
+        assertEquals(Failure.Kind.NO_MODEL, kind(422, "", "Invalid model name passed in model=x-9"));
+        assertEquals(Failure.Kind.REFUSED, kind(400, "invalid_request_error", "max_tokens: the model takes 8192"));
+    }
+
+    @Test
     void of_readsTheSpendLimitFromItsCode() {
         assertEquals(Failure.Kind.NO_CREDIT, Failures.of(429, "{\"type\":\"error\",\"error\":{\"type\":"
                 + "\"rate_limit_error\",\"message\":\"m\",\"details\":{\"error_code\":"

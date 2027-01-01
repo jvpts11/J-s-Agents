@@ -86,6 +86,8 @@ final class ScreenTexts {
     private static final TextKey NO_CREDIT = TextKey.of("jsagents.providers.failed.credit", "No credit left");
     private static final TextKey NO_MODEL = TextKey.of("jsagents.providers.failed.model",
             "No such model, or nothing there");
+    static final TextKey NO_SUCH_MODEL = TextKey.of("jsagents.providers.failed.no_such_model",
+            "There is no model called %s there");
     private static final TextKey NOBODY_THERE = TextKey.of("jsagents.providers.failed.nobody", "Nobody answers there");
     private static final TextKey SLOW = TextKey.of("jsagents.providers.failed.slow", "It took too long");
     private static final TextKey BUSY = TextKey.of("jsagents.providers.failed.busy", "It is busy; try again");

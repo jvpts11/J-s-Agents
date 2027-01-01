@@ -10,8 +10,6 @@ package dev.jstech.agents.model;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Comparator;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class BudgetTest {
@@ -24,27 +22,24 @@ class BudgetTest {
     }
 
     @Test
-    void of_givesALargerModelMoreOfEverything() {
+    void of_givesALargerModelMoreOfEverythingButSteps() {
         for (final Brand brand : Brand.values()) {
             final Budget small = usual(brand.models().getFirst());
             final Budget huge = usual(brand.models().getLast());
 
-            assertTrue(huge.steps() > 5 * small.steps() && huge.reads() > small.reads()
-                    && huge.helpers() > small.helpers() && huge.answer() > small.answer(), brand.shown());
+            assertTrue(huge.reads() > small.reads() && huge.helpers() > small.helpers()
+                    && huge.memory() > small.memory(), brand.shown());
             assertEquals(0, small.reviews());
             assertTrue(huge.reviews() > 0, "what the largest did is looked over");
+            assertEquals(0, small.steps(), "each takes as many steps as its work needs");
+            assertEquals(small.answer(), huge.answer(), "and none is cut short for being small");
         }
     }
 
     @Test
-    void of_givesNoLessForMoreEffort() {
-        for (final AgentModel model : AgentModels.ALL) {
-            final List<Budget> all = Effort.upTo(model.grade().most()).stream().map(each -> Budget.of(model, each))
-                    .toList();
-
-            assertEquals(all, all.stream().sorted(Comparator.comparingInt(Budget::steps)).toList(), model.shown());
-            assertEquals(all, all.stream().sorted(Comparator.comparingInt(Budget::answer)).toList(), model.shown());
-        }
+    void within_holdsItToAsManyStepsAsWhoeverPaysSays() {
+        assertEquals(12, usual(model("ode")).within(12).steps());
+        assertEquals(12, usual(model("legend")).within(12).ofHelper().steps());
     }
 
     @Test
@@ -53,7 +48,20 @@ class BudgetTest {
 
         assertEquals(0, helper.helpers());
         assertEquals(0, helper.reviews());
-        assertTrue(helper.steps() < usual(model("legend")).steps());
+    }
+
+    @Test
+    void duller_triesLessTheOftenerItWasPressedAndALargerOneLater() {
+        final Budget small = usual(model("poem"));
+        final Budget huge = Budget.of(model("masterpiece"), Effort.MAX);
+
+        assertEquals(small, small.duller(0));
+        assertEquals(small.effort().lower(1), small.duller(1).effort());
+        assertTrue(small.duller(1).helpers() < small.helpers());
+        assertEquals(huge.effort(), huge.duller(1).effort());
+        assertTrue(huge.duller(1).memory() < huge.memory(), "but it keeps less of it from the first time on");
+        assertEquals(Effort.LOW, huge.duller(40).effort());
+        assertTrue(huge.duller(40).helpers() >= 1 && huge.duller(40).memory() >= 200);
     }
 
     @Test

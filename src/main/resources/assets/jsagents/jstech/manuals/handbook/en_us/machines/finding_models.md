@@ -46,10 +46,10 @@ Table: The fourteen models
 | Orion-pro | 1.2 TB and 2M |
 | Orion-ultra | 4 TB and 4M |
 
-A bigger model is not a better answer: the answer is as good as the real model you put behind it. What the bigger one has is the longer context window, more steps and more effort for a question ([](jsagents:trying_harder)), and the right to be boasted about.
+A bigger model is not a better answer: the answer is as good as the real model you put behind it. What the bigger one has is the longer context window, more effort for a question ([](jsagents:trying_harder)), the better memory ([](jsagents:what_it_remembers)), and the right to be boasted about.
 
 > [!DEFINE] Context window
-> How much of a conversation a model holds at once, in tokens. What does not fit is forgotten, the oldest first.
+> How much of what it wrote in a conversation a model holds at once, in tokens. When it is full, the conversation is pressed into a page of notes.
 
 > [!DEFINE] Token
 > A piece of a word, about four letters of English. Everything a model reads and writes is counted in them.
